@@ -1,17 +1,3 @@
 {
-  "cameras": [
-    {
-      "id": "506447d5",
-      "name": "TapoC211BC89",
-      "group": "",
-      "brand": "tapo",
-      "host": "192.168.254.118",
-      "port": 554,
-      "onvif_port": 2020,
-      "username": "TapoC211BC89",
-      "password": "dpapi:AQAAANCMnd8BFdERjHoAwE/Cl+sBAAAAv87ZyxGHaUmteBRJJTM1rQAAAAAUAAAAQwBhAG0AVgBpAGUAdwBlAHIAAAAQZgAAAAEAACAAAADoDUMn74Y+VHdy6NE457eFxoyRQ++6167qW4cTH2AUFgAAAAAOgAAAAAIAACAAAADFX7//WsZFpfg53LJ3qg+1KTokwMkvUYvl5YWkuBHIGxAAAAA8HlcoWbkmSA1LC6W2rJnnQAAAAAzXe19Cf77Fs0KQum9xO0LHEEoaV61/rlPNK2ezKO7FtkJISBkZjmDHwndYrot7HwMKZfFzI7Cq5Ps/4VOcb7g=",
-      "main_path": "stream1",
-      "sub_path": "stream2"
-    }
-  ]
+  "cameras": []
 }

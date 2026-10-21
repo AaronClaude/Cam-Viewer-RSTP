@@ -18,14 +18,59 @@ class CamPlayer extends VideoRTC {
         this.state = 'idle';
     }
 
+    connectedCallback() {
+        if (this.hasAttribute('background') || this.background) {
+            this.background = true;
+            this.visibilityCheck = false;
+        }
+        super.connectedCallback();
+    }
+
     oninit() {
+        if (this.hasAttribute('background') || this.background) {
+            this.background = true;
+            this.visibilityCheck = false;
+        }
         super.oninit();
         this.video.controls = false;
         this.video.muted = true;
-        this.video.style.objectFit = 'contain';
+        this.video.autoplay = true;
+        this.video.playsInline = true;
+        this.video.setAttribute('playsinline', '');
+        this.video.setAttribute('autoplay', '');
+        this.video.setAttribute('disablepictureinpicture', '');
+        this.video.style.objectFit = this.getAttribute('fit') || 'contain';
+
+        // Auto-resume if browser tries to pause video while unfocused/idle
+        this.video.addEventListener('pause', () => {
+            if (this.state === 'playing' || this.state === 'buffering') {
+                this.video.play().catch(() => {});
+            }
+        });
+
+        // Ensure newly decoded frames are continuously presented to DirectX/OBS/vMix
+        if ('requestVideoFrameCallback' in this.video) {
+            const onFrame = () => {
+                if (this.video) this.video.requestVideoFrameCallback(onFrame);
+            };
+            this.video.requestVideoFrameCallback(onFrame);
+        }
+
         this.video.addEventListener('playing', () => this._emit('playing'));
         this.video.addEventListener('waiting', () => this._emit('buffering'));
         this.video.addEventListener('loadedmetadata', () => this._emit(this.state));
+    }
+
+    setFit(fit) {
+        this.setAttribute('fit', fit);
+        if (this.video) this.video.style.objectFit = fit;
+    }
+
+    setMuted(muted) {
+        if (this.video) {
+            this.video.muted = muted;
+            if (!muted) this.video.play().catch(() => {});
+        }
     }
 
     onconnect() {
@@ -84,6 +129,7 @@ class CamPlayer extends VideoRTC {
     }
 
     disconnectedCallback() {
+        if (this.background) return;
         clearInterval(this._thumbTimer);
         super.disconnectedCallback();
     }

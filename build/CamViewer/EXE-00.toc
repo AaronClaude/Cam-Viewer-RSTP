@@ -122,10 +122,6 @@
    'C:\\Users\\MCGI '
    'CAINTA\\AppData\\Local\\Programs\\Python\\Python314\\DLLs\\select.pyd',
    'EXTENSION'),
-  ('_ctypes.pyd',
-   'C:\\Users\\MCGI '
-   'CAINTA\\AppData\\Local\\Programs\\Python\\Python314\\DLLs\\_ctypes.pyd',
-   'EXTENSION'),
   ('_queue.pyd',
    'C:\\Users\\MCGI '
    'CAINTA\\AppData\\Local\\Programs\\Python\\Python314\\DLLs\\_queue.pyd',
@@ -149,6 +145,10 @@
   ('_socket.pyd',
    'C:\\Users\\MCGI '
    'CAINTA\\AppData\\Local\\Programs\\Python\\Python314\\DLLs\\_socket.pyd',
+   'EXTENSION'),
+  ('_ctypes.pyd',
+   'C:\\Users\\MCGI '
+   'CAINTA\\AppData\\Local\\Programs\\Python\\Python314\\DLLs\\_ctypes.pyd',
    'EXTENSION'),
   ('aiohttp\\_http_parser.cp314-win_amd64.pyd',
    'C:\\Users\\MCGI '
@@ -194,19 +194,28 @@
    'C:\\Users\\MCGI '
    'CAINTA\\AppData\\Local\\Programs\\Python\\Python314\\DLLs\\libssl-3.dll',
    'BINARY'),
-  ('libffi-8.dll',
-   'C:\\Users\\MCGI '
-   'CAINTA\\AppData\\Local\\Programs\\Python\\Python314\\DLLs\\libffi-8.dll',
-   'BINARY'),
   ('VCRUNTIME140_1.dll',
    'C:\\Users\\MCGI '
    'CAINTA\\AppData\\Local\\Programs\\Python\\Python314\\VCRUNTIME140_1.dll',
+   'BINARY'),
+  ('libffi-8.dll',
+   'C:\\Users\\MCGI '
+   'CAINTA\\AppData\\Local\\Programs\\Python\\Python314\\DLLs\\libffi-8.dll',
    'BINARY'),
   ('web\\app.js',
    'C:\\Users\\MCGI CAINTA\\Documents\\CamViewer\\web\\app.js',
    'DATA'),
   ('web\\index.html',
    'C:\\Users\\MCGI CAINTA\\Documents\\CamViewer\\web\\index.html',
+   'DATA'),
+  ('web\\monitor.css',
+   'C:\\Users\\MCGI CAINTA\\Documents\\CamViewer\\web\\monitor.css',
+   'DATA'),
+  ('web\\monitor.html',
+   'C:\\Users\\MCGI CAINTA\\Documents\\CamViewer\\web\\monitor.html',
+   'DATA'),
+  ('web\\monitor.js',
+   'C:\\Users\\MCGI CAINTA\\Documents\\CamViewer\\web\\monitor.js',
    'DATA'),
   ('web\\player.js',
    'C:\\Users\\MCGI CAINTA\\Documents\\CamViewer\\web\\player.js',
@@ -220,13 +229,13 @@
   ('web\\vendor\\video-stream.js',
    'C:\\Users\\MCGI CAINTA\\Documents\\CamViewer\\web\\vendor\\video-stream.js',
    'DATA'),
+  ('attrs-26.1.0.dist-info\\RECORD',
+   'C:\\Users\\MCGI '
+   'CAINTA\\Documents\\CamViewer\\.venv\\Lib\\site-packages\\attrs-26.1.0.dist-info\\RECORD',
+   'DATA'),
   ('attrs-26.1.0.dist-info\\WHEEL',
    'C:\\Users\\MCGI '
    'CAINTA\\Documents\\CamViewer\\.venv\\Lib\\site-packages\\attrs-26.1.0.dist-info\\WHEEL',
-   'DATA'),
-  ('attrs-26.1.0.dist-info\\INSTALLER',
-   'C:\\Users\\MCGI '
-   'CAINTA\\Documents\\CamViewer\\.venv\\Lib\\site-packages\\attrs-26.1.0.dist-info\\INSTALLER',
    'DATA'),
   ('attrs-26.1.0.dist-info\\METADATA',
    'C:\\Users\\MCGI '
@@ -236,9 +245,9 @@
    'C:\\Users\\MCGI '
    'CAINTA\\Documents\\CamViewer\\.venv\\Lib\\site-packages\\attrs-26.1.0.dist-info\\licenses\\LICENSE',
    'DATA'),
-  ('attrs-26.1.0.dist-info\\RECORD',
+  ('attrs-26.1.0.dist-info\\INSTALLER',
    'C:\\Users\\MCGI '
-   'CAINTA\\Documents\\CamViewer\\.venv\\Lib\\site-packages\\attrs-26.1.0.dist-info\\RECORD',
+   'CAINTA\\Documents\\CamViewer\\.venv\\Lib\\site-packages\\attrs-26.1.0.dist-info\\INSTALLER',
    'DATA'),
   ('base_library.zip',
    'C:\\Users\\MCGI '
@@ -247,7 +256,7 @@
  [],
  False,
  False,
- 1792551797,
+ 1792554987,
  [('run.exe',
    'C:\\Users\\MCGI '
    'CAINTA\\Documents\\CamViewer\\.venv\\Lib\\site-packages\\PyInstaller\\bootloader\\Windows-64bit-intel\\run.exe',

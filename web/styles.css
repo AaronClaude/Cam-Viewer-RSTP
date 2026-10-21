@@ -151,6 +151,24 @@ kbd {
 }
 .icon-btn:hover { background: var(--panel-2); color: var(--text); }
 .icon-btn.on { color: var(--accent); background: rgba(34, 211, 238, .1); }
+.icon-btn.active-monitor {
+    color: var(--accent);
+    background: rgba(34, 211, 238, .15);
+    border-color: rgba(34, 211, 238, .3);
+    position: relative;
+}
+.icon-btn.active-monitor::after {
+    content: "";
+    position: absolute;
+    top: 5px;
+    right: 5px;
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--ok);
+    box-shadow: 0 0 6px var(--ok);
+    animation: pulse 2s infinite;
+}
 
 /* =========================================================== topbar */
 .topbar {

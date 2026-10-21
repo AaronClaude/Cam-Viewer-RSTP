@@ -62,6 +62,69 @@ BRAND_PRESETS = {
 
 log = logging.getLogger("camviewer")
 
+_JOB_OBJECT = None
+
+
+def setup_windows_job_cleanup():
+    """Ensure child processes (go2rtc) are automatically killed by Windows if CamViewer exits or crashes."""
+    global _JOB_OBJECT
+    if sys.platform != "win32":
+        return None
+    try:
+        import ctypes
+        from ctypes import wintypes
+        kernel32 = ctypes.windll.kernel32
+        job = kernel32.CreateJobObjectW(None, None)
+        if not job:
+            return None
+
+        class JOBOBJECT_BASIC_LIMIT_INFORMATION(ctypes.Structure):
+            _fields_ = [
+                ("PerProcessUserTimeLimit", wintypes.LARGE_INTEGER),
+                ("PerJobUserTimeLimit", wintypes.LARGE_INTEGER),
+                ("LimitFlags", wintypes.DWORD),
+                ("MinimumWorkingSetSize", ctypes.c_size_t),
+                ("MaximumWorkingSetSize", ctypes.c_size_t),
+                ("ActiveProcessLimit", wintypes.DWORD),
+                ("Affinity", ctypes.c_size_t),
+                ("PriorityClass", wintypes.DWORD),
+                ("SchedulingClass", wintypes.DWORD),
+            ]
+
+        class IO_COUNTERS(ctypes.Structure):
+            _fields_ = [
+                ("ReadOperationCount", ctypes.c_uint64),
+                ("WriteOperationCount", ctypes.c_uint64),
+                ("OtherOperationCount", ctypes.c_uint64),
+                ("ReadTransferCount", ctypes.c_uint64),
+                ("WriteTransferCount", ctypes.c_uint64),
+                ("OtherTransferCount", ctypes.c_uint64),
+            ]
+
+        class JOBOBJECT_EXTENDED_LIMIT_INFORMATION(ctypes.Structure):
+            _fields_ = [
+                ("BasicLimitInformation", JOBOBJECT_BASIC_LIMIT_INFORMATION),
+                ("IoInfo", IO_COUNTERS),
+                ("ProcessMemoryLimit", ctypes.c_size_t),
+                ("JobMemoryLimit", ctypes.c_size_t),
+                ("PeakProcessMemoryLimit", ctypes.c_size_t),
+                ("PeakJobMemoryLimit", ctypes.c_size_t),
+            ]
+
+        info = JOBOBJECT_EXTENDED_LIMIT_INFORMATION()
+        info.BasicLimitInformation.LimitFlags = 0x2000  # JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+        if kernel32.SetInformationJobObject(job, 9, ctypes.byref(info), ctypes.sizeof(info)):
+            kernel32.AssignProcessToJobObject(job, kernel32.GetCurrentProcess())
+            _JOB_OBJECT = job
+            return job
+    except Exception as e:
+        log.warning("Could not configure Windows Job Object: %s", e)
+    return None
+
+
+# Configure job object as early as possible so all child processes are bound
+setup_windows_job_cleanup()
+
 
 # --------------------------------------------------------------------------- storage
 
@@ -150,12 +213,41 @@ class Go2rtc:
     async def start(self, store: CameraStore):
         if not GO2RTC_BIN.exists():
             raise SystemExit(f"go2rtc not found at {GO2RTC_BIN}. Run setup.ps1 first.")
+
+        if self.session and not self.session.closed:
+            await self.session.close()
+
+        if self.proc and self.proc.poll() is None:
+            self.proc.terminate()
+            try:
+                self.proc.wait(2)
+            except subprocess.TimeoutExpired:
+                self.proc.kill()
+
+        # Clean up any lingering orphaned go2rtc processes holding ports 1984/8555
+        if sys.platform == "win32":
+            try:
+                subprocess.run(["taskkill", "/F", "/T", "/IM", "go2rtc.exe"],
+                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False)
+            except Exception:
+                pass
+            await asyncio.sleep(0.3)
+
         self.write_config(store)
         logf = open(GO2RTC_LOG, "ab")
         flags = subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0
         self.proc = subprocess.Popen([str(GO2RTC_BIN), "-c", str(GO2RTC_CONFIG)],
                                      stdout=logf, stderr=subprocess.STDOUT, cwd=str(DATA_DIR),
                                      creationflags=flags)
+
+        # Bind child process directly to Job Object as well
+        if _JOB_OBJECT and hasattr(self.proc, "_handle"):
+            try:
+                import ctypes
+                ctypes.windll.kernel32.AssignProcessToJobObject(_JOB_OBJECT, self.proc._handle)
+            except Exception:
+                pass
+
         self.session = aiohttp.ClientSession()
         for _ in range(50):
             try:
@@ -248,6 +340,12 @@ routes = web.RouteTableDef()
 @routes.get("/")
 async def index(request):
     return web.FileResponse(WEB_DIR / "index.html")
+
+
+@routes.get("/monitor")
+@routes.get("/dual")
+async def monitor(request):
+    return web.FileResponse(WEB_DIR / "monitor.html")
 
 
 @routes.get("/api/cameras")
@@ -516,6 +614,7 @@ def find_available_port(start_port: int, max_tries: int = 10) -> int:
 if __name__ == "__main__":
     import time
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
+    setup_windows_job_cleanup()
 
     # If CamViewer is already running, open the browser and exit cleanly
     if check_already_running(PORT):

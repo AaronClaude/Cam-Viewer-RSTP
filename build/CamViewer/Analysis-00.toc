@@ -29,6 +29,15 @@
   ('web\\index.html',
    'C:\\Users\\MCGI CAINTA\\Documents\\CamViewer\\web\\index.html',
    'DATA'),
+  ('web\\monitor.css',
+   'C:\\Users\\MCGI CAINTA\\Documents\\CamViewer\\web\\monitor.css',
+   'DATA'),
+  ('web\\monitor.html',
+   'C:\\Users\\MCGI CAINTA\\Documents\\CamViewer\\web\\monitor.html',
+   'DATA'),
+  ('web\\monitor.js',
+   'C:\\Users\\MCGI CAINTA\\Documents\\CamViewer\\web\\monitor.js',
+   'DATA'),
   ('web\\player.js',
    'C:\\Users\\MCGI CAINTA\\Documents\\CamViewer\\web\\player.js',
    'DATA'),
@@ -582,26 +591,6 @@
    'C:\\Users\\MCGI '
    'CAINTA\\AppData\\Local\\Programs\\Python\\Python314\\Lib\\multiprocessing\\heap.py',
    'PYMODULE'),
-  ('ctypes',
-   'C:\\Users\\MCGI '
-   'CAINTA\\AppData\\Local\\Programs\\Python\\Python314\\Lib\\ctypes\\__init__.py',
-   'PYMODULE'),
-  ('ctypes._endian',
-   'C:\\Users\\MCGI '
-   'CAINTA\\AppData\\Local\\Programs\\Python\\Python314\\Lib\\ctypes\\_endian.py',
-   'PYMODULE'),
-  ('ctypes._layout',
-   'C:\\Users\\MCGI '
-   'CAINTA\\AppData\\Local\\Programs\\Python\\Python314\\Lib\\ctypes\\_layout.py',
-   'PYMODULE'),
-  ('sysconfig',
-   'C:\\Users\\MCGI '
-   'CAINTA\\AppData\\Local\\Programs\\Python\\Python314\\Lib\\sysconfig\\__init__.py',
-   'PYMODULE'),
-  ('_aix_support',
-   'C:\\Users\\MCGI '
-   'CAINTA\\AppData\\Local\\Programs\\Python\\Python314\\Lib\\_aix_support.py',
-   'PYMODULE'),
   ('multiprocessing.pool',
    'C:\\Users\\MCGI '
    'CAINTA\\AppData\\Local\\Programs\\Python\\Python314\\Lib\\multiprocessing\\pool.py',
@@ -786,14 +775,6 @@
    'C:\\Users\\MCGI '
    'CAINTA\\Documents\\CamViewer\\.venv\\Lib\\site-packages\\aiohappyeyeballs\\_staggered.py',
    'PYMODULE'),
-  ('_py_abc',
-   'C:\\Users\\MCGI '
-   'CAINTA\\AppData\\Local\\Programs\\Python\\Python314\\Lib\\_py_abc.py',
-   'PYMODULE'),
-  ('stringprep',
-   'C:\\Users\\MCGI '
-   'CAINTA\\AppData\\Local\\Programs\\Python\\Python314\\Lib\\stringprep.py',
-   'PYMODULE'),
   ('_py_warnings',
    'C:\\Users\\MCGI '
    'CAINTA\\AppData\\Local\\Programs\\Python\\Python314\\Lib\\_py_warnings.py',
@@ -801,6 +782,14 @@
   ('tracemalloc',
    'C:\\Users\\MCGI '
    'CAINTA\\AppData\\Local\\Programs\\Python\\Python314\\Lib\\tracemalloc.py',
+   'PYMODULE'),
+  ('stringprep',
+   'C:\\Users\\MCGI '
+   'CAINTA\\AppData\\Local\\Programs\\Python\\Python314\\Lib\\stringprep.py',
+   'PYMODULE'),
+  ('_py_abc',
+   'C:\\Users\\MCGI '
+   'CAINTA\\AppData\\Local\\Programs\\Python\\Python314\\Lib\\_py_abc.py',
    'PYMODULE'),
   ('codeop',
    'C:\\Users\\MCGI '
@@ -838,6 +827,30 @@
    'C:\\Users\\MCGI '
    'CAINTA\\AppData\\Local\\Programs\\Python\\Python314\\Lib\\urllib\\error.py',
    'PYMODULE'),
+  ('ctypes.wintypes',
+   'C:\\Users\\MCGI '
+   'CAINTA\\AppData\\Local\\Programs\\Python\\Python314\\Lib\\ctypes\\wintypes.py',
+   'PYMODULE'),
+  ('ctypes',
+   'C:\\Users\\MCGI '
+   'CAINTA\\AppData\\Local\\Programs\\Python\\Python314\\Lib\\ctypes\\__init__.py',
+   'PYMODULE'),
+  ('ctypes._endian',
+   'C:\\Users\\MCGI '
+   'CAINTA\\AppData\\Local\\Programs\\Python\\Python314\\Lib\\ctypes\\_endian.py',
+   'PYMODULE'),
+  ('ctypes._layout',
+   'C:\\Users\\MCGI '
+   'CAINTA\\AppData\\Local\\Programs\\Python\\Python314\\Lib\\ctypes\\_layout.py',
+   'PYMODULE'),
+  ('sysconfig',
+   'C:\\Users\\MCGI '
+   'CAINTA\\AppData\\Local\\Programs\\Python\\Python314\\Lib\\sysconfig\\__init__.py',
+   'PYMODULE'),
+  ('_aix_support',
+   'C:\\Users\\MCGI '
+   'CAINTA\\AppData\\Local\\Programs\\Python\\Python314\\Lib\\_aix_support.py',
+   'PYMODULE'),
   ('webbrowser',
    'C:\\Users\\MCGI '
    'CAINTA\\AppData\\Local\\Programs\\Python\\Python314\\Lib\\webbrowser.py',
@@ -848,10 +861,6 @@
    'PYMODULE'),
   ('secret_store',
    'C:\\Users\\MCGI CAINTA\\Documents\\CamViewer\\server\\secret_store.py',
-   'PYMODULE'),
-  ('ctypes.wintypes',
-   'C:\\Users\\MCGI '
-   'CAINTA\\AppData\\Local\\Programs\\Python\\Python314\\Lib\\ctypes\\wintypes.py',
    'PYMODULE'),
   ('rtsp_probe',
    'C:\\Users\\MCGI CAINTA\\Documents\\CamViewer\\server\\rtsp_probe.py',
@@ -1394,10 +1403,6 @@
    'C:\\Users\\MCGI '
    'CAINTA\\AppData\\Local\\Programs\\Python\\Python314\\DLLs\\select.pyd',
    'EXTENSION'),
-  ('_ctypes.pyd',
-   'C:\\Users\\MCGI '
-   'CAINTA\\AppData\\Local\\Programs\\Python\\Python314\\DLLs\\_ctypes.pyd',
-   'EXTENSION'),
   ('_queue.pyd',
    'C:\\Users\\MCGI '
    'CAINTA\\AppData\\Local\\Programs\\Python\\Python314\\DLLs\\_queue.pyd',
@@ -1421,6 +1426,10 @@
   ('_socket.pyd',
    'C:\\Users\\MCGI '
    'CAINTA\\AppData\\Local\\Programs\\Python\\Python314\\DLLs\\_socket.pyd',
+   'EXTENSION'),
+  ('_ctypes.pyd',
+   'C:\\Users\\MCGI '
+   'CAINTA\\AppData\\Local\\Programs\\Python\\Python314\\DLLs\\_ctypes.pyd',
    'EXTENSION'),
   ('aiohttp\\_http_parser.cp314-win_amd64.pyd',
    'C:\\Users\\MCGI '
@@ -1466,13 +1475,13 @@
    'C:\\Users\\MCGI '
    'CAINTA\\AppData\\Local\\Programs\\Python\\Python314\\DLLs\\libssl-3.dll',
    'BINARY'),
-  ('libffi-8.dll',
-   'C:\\Users\\MCGI '
-   'CAINTA\\AppData\\Local\\Programs\\Python\\Python314\\DLLs\\libffi-8.dll',
-   'BINARY'),
   ('VCRUNTIME140_1.dll',
    'C:\\Users\\MCGI '
    'CAINTA\\AppData\\Local\\Programs\\Python\\Python314\\VCRUNTIME140_1.dll',
+   'BINARY'),
+  ('libffi-8.dll',
+   'C:\\Users\\MCGI '
+   'CAINTA\\AppData\\Local\\Programs\\Python\\Python314\\DLLs\\libffi-8.dll',
    'BINARY')],
  [],
  [],
@@ -1481,6 +1490,15 @@
    'DATA'),
   ('web\\index.html',
    'C:\\Users\\MCGI CAINTA\\Documents\\CamViewer\\web\\index.html',
+   'DATA'),
+  ('web\\monitor.css',
+   'C:\\Users\\MCGI CAINTA\\Documents\\CamViewer\\web\\monitor.css',
+   'DATA'),
+  ('web\\monitor.html',
+   'C:\\Users\\MCGI CAINTA\\Documents\\CamViewer\\web\\monitor.html',
+   'DATA'),
+  ('web\\monitor.js',
+   'C:\\Users\\MCGI CAINTA\\Documents\\CamViewer\\web\\monitor.js',
    'DATA'),
   ('web\\player.js',
    'C:\\Users\\MCGI CAINTA\\Documents\\CamViewer\\web\\player.js',
@@ -1494,13 +1512,13 @@
   ('web\\vendor\\video-stream.js',
    'C:\\Users\\MCGI CAINTA\\Documents\\CamViewer\\web\\vendor\\video-stream.js',
    'DATA'),
+  ('attrs-26.1.0.dist-info\\RECORD',
+   'C:\\Users\\MCGI '
+   'CAINTA\\Documents\\CamViewer\\.venv\\Lib\\site-packages\\attrs-26.1.0.dist-info\\RECORD',
+   'DATA'),
   ('attrs-26.1.0.dist-info\\WHEEL',
    'C:\\Users\\MCGI '
    'CAINTA\\Documents\\CamViewer\\.venv\\Lib\\site-packages\\attrs-26.1.0.dist-info\\WHEEL',
-   'DATA'),
-  ('attrs-26.1.0.dist-info\\INSTALLER',
-   'C:\\Users\\MCGI '
-   'CAINTA\\Documents\\CamViewer\\.venv\\Lib\\site-packages\\attrs-26.1.0.dist-info\\INSTALLER',
    'DATA'),
   ('attrs-26.1.0.dist-info\\METADATA',
    'C:\\Users\\MCGI '
@@ -1510,37 +1528,53 @@
    'C:\\Users\\MCGI '
    'CAINTA\\Documents\\CamViewer\\.venv\\Lib\\site-packages\\attrs-26.1.0.dist-info\\licenses\\LICENSE',
    'DATA'),
-  ('attrs-26.1.0.dist-info\\RECORD',
+  ('attrs-26.1.0.dist-info\\INSTALLER',
    'C:\\Users\\MCGI '
-   'CAINTA\\Documents\\CamViewer\\.venv\\Lib\\site-packages\\attrs-26.1.0.dist-info\\RECORD',
+   'CAINTA\\Documents\\CamViewer\\.venv\\Lib\\site-packages\\attrs-26.1.0.dist-info\\INSTALLER',
    'DATA'),
   ('base_library.zip',
    'C:\\Users\\MCGI '
    'CAINTA\\Documents\\CamViewer\\build\\CamViewer\\base_library.zip',
    'DATA')],
- [('abc',
+ [('keyword',
    'C:\\Users\\MCGI '
-   'CAINTA\\AppData\\Local\\Programs\\Python\\Python314\\Lib\\abc.py',
+   'CAINTA\\AppData\\Local\\Programs\\Python\\Python314\\Lib\\keyword.py',
    'PYMODULE'),
-  ('genericpath',
+  ('sre_constants',
    'C:\\Users\\MCGI '
-   'CAINTA\\AppData\\Local\\Programs\\Python\\Python314\\Lib\\genericpath.py',
+   'CAINTA\\AppData\\Local\\Programs\\Python\\Python314\\Lib\\sre_constants.py',
    'PYMODULE'),
   ('stat',
    'C:\\Users\\MCGI '
    'CAINTA\\AppData\\Local\\Programs\\Python\\Python314\\Lib\\stat.py',
    'PYMODULE'),
+  ('reprlib',
+   'C:\\Users\\MCGI '
+   'CAINTA\\AppData\\Local\\Programs\\Python\\Python314\\Lib\\reprlib.py',
+   'PYMODULE'),
+  ('collections',
+   'C:\\Users\\MCGI '
+   'CAINTA\\AppData\\Local\\Programs\\Python\\Python314\\Lib\\collections\\__init__.py',
+   'PYMODULE'),
   ('codecs',
    'C:\\Users\\MCGI '
    'CAINTA\\AppData\\Local\\Programs\\Python\\Python314\\Lib\\codecs.py',
    'PYMODULE'),
-  ('sre_parse',
+  ('copyreg',
    'C:\\Users\\MCGI '
-   'CAINTA\\AppData\\Local\\Programs\\Python\\Python314\\Lib\\sre_parse.py',
+   'CAINTA\\AppData\\Local\\Programs\\Python\\Python314\\Lib\\copyreg.py',
    'PYMODULE'),
-  ('types',
+  ('warnings',
    'C:\\Users\\MCGI '
-   'CAINTA\\AppData\\Local\\Programs\\Python\\Python314\\Lib\\types.py',
+   'CAINTA\\AppData\\Local\\Programs\\Python\\Python314\\Lib\\warnings.py',
+   'PYMODULE'),
+  ('operator',
+   'C:\\Users\\MCGI '
+   'CAINTA\\AppData\\Local\\Programs\\Python\\Python314\\Lib\\operator.py',
+   'PYMODULE'),
+  ('io',
+   'C:\\Users\\MCGI '
+   'CAINTA\\AppData\\Local\\Programs\\Python\\Python314\\Lib\\io.py',
    'PYMODULE'),
   ('encodings.zlib_codec',
    'C:\\Users\\MCGI '
@@ -2038,45 +2072,21 @@
    'C:\\Users\\MCGI '
    'CAINTA\\AppData\\Local\\Programs\\Python\\Python314\\Lib\\enum.py',
    'PYMODULE'),
-  ('linecache',
+  ('abc',
    'C:\\Users\\MCGI '
-   'CAINTA\\AppData\\Local\\Programs\\Python\\Python314\\Lib\\linecache.py',
+   'CAINTA\\AppData\\Local\\Programs\\Python\\Python314\\Lib\\abc.py',
    'PYMODULE'),
-  ('reprlib',
+  ('sre_compile',
    'C:\\Users\\MCGI '
-   'CAINTA\\AppData\\Local\\Programs\\Python\\Python314\\Lib\\reprlib.py',
+   'CAINTA\\AppData\\Local\\Programs\\Python\\Python314\\Lib\\sre_compile.py',
    'PYMODULE'),
-  ('posixpath',
+  ('sre_parse',
    'C:\\Users\\MCGI '
-   'CAINTA\\AppData\\Local\\Programs\\Python\\Python314\\Lib\\posixpath.py',
+   'CAINTA\\AppData\\Local\\Programs\\Python\\Python314\\Lib\\sre_parse.py',
    'PYMODULE'),
-  ('copyreg',
+  ('_collections_abc',
    'C:\\Users\\MCGI '
-   'CAINTA\\AppData\\Local\\Programs\\Python\\Python314\\Lib\\copyreg.py',
-   'PYMODULE'),
-  ('io',
-   'C:\\Users\\MCGI '
-   'CAINTA\\AppData\\Local\\Programs\\Python\\Python314\\Lib\\io.py',
-   'PYMODULE'),
-  ('ntpath',
-   'C:\\Users\\MCGI '
-   'CAINTA\\AppData\\Local\\Programs\\Python\\Python314\\Lib\\ntpath.py',
-   'PYMODULE'),
-  ('collections',
-   'C:\\Users\\MCGI '
-   'CAINTA\\AppData\\Local\\Programs\\Python\\Python314\\Lib\\collections\\__init__.py',
-   'PYMODULE'),
-  ('warnings',
-   'C:\\Users\\MCGI '
-   'CAINTA\\AppData\\Local\\Programs\\Python\\Python314\\Lib\\warnings.py',
-   'PYMODULE'),
-  ('functools',
-   'C:\\Users\\MCGI '
-   'CAINTA\\AppData\\Local\\Programs\\Python\\Python314\\Lib\\functools.py',
-   'PYMODULE'),
-  ('_weakrefset',
-   'C:\\Users\\MCGI '
-   'CAINTA\\AppData\\Local\\Programs\\Python\\Python314\\Lib\\_weakrefset.py',
+   'CAINTA\\AppData\\Local\\Programs\\Python\\Python314\\Lib\\_collections_abc.py',
    'PYMODULE'),
   ('re._parser',
    'C:\\Users\\MCGI '
@@ -2094,21 +2104,29 @@
    'C:\\Users\\MCGI '
    'CAINTA\\AppData\\Local\\Programs\\Python\\Python314\\Lib\\re\\_casefix.py',
    'PYMODULE'),
-  ('sre_constants',
+  ('locale',
    'C:\\Users\\MCGI '
-   'CAINTA\\AppData\\Local\\Programs\\Python\\Python314\\Lib\\sre_constants.py',
+   'CAINTA\\AppData\\Local\\Programs\\Python\\Python314\\Lib\\locale.py',
    'PYMODULE'),
-  ('_collections_abc',
+  ('_weakrefset',
    'C:\\Users\\MCGI '
-   'CAINTA\\AppData\\Local\\Programs\\Python\\Python314\\Lib\\_collections_abc.py',
+   'CAINTA\\AppData\\Local\\Programs\\Python\\Python314\\Lib\\_weakrefset.py',
    'PYMODULE'),
-  ('sre_compile',
+  ('genericpath',
    'C:\\Users\\MCGI '
-   'CAINTA\\AppData\\Local\\Programs\\Python\\Python314\\Lib\\sre_compile.py',
+   'CAINTA\\AppData\\Local\\Programs\\Python\\Python314\\Lib\\genericpath.py',
    'PYMODULE'),
-  ('keyword',
+  ('functools',
    'C:\\Users\\MCGI '
-   'CAINTA\\AppData\\Local\\Programs\\Python\\Python314\\Lib\\keyword.py',
+   'CAINTA\\AppData\\Local\\Programs\\Python\\Python314\\Lib\\functools.py',
+   'PYMODULE'),
+  ('linecache',
+   'C:\\Users\\MCGI '
+   'CAINTA\\AppData\\Local\\Programs\\Python\\Python314\\Lib\\linecache.py',
+   'PYMODULE'),
+  ('types',
+   'C:\\Users\\MCGI '
+   'CAINTA\\AppData\\Local\\Programs\\Python\\Python314\\Lib\\types.py',
    'PYMODULE'),
   ('heapq',
    'C:\\Users\\MCGI '
@@ -2118,13 +2136,13 @@
    'C:\\Users\\MCGI '
    'CAINTA\\AppData\\Local\\Programs\\Python\\Python314\\Lib\\weakref.py',
    'PYMODULE'),
-  ('locale',
+  ('ntpath',
    'C:\\Users\\MCGI '
-   'CAINTA\\AppData\\Local\\Programs\\Python\\Python314\\Lib\\locale.py',
+   'CAINTA\\AppData\\Local\\Programs\\Python\\Python314\\Lib\\ntpath.py',
    'PYMODULE'),
-  ('operator',
+  ('posixpath',
    'C:\\Users\\MCGI '
-   'CAINTA\\AppData\\Local\\Programs\\Python\\Python314\\Lib\\operator.py',
+   'CAINTA\\AppData\\Local\\Programs\\Python\\Python314\\Lib\\posixpath.py',
    'PYMODULE'),
   ('traceback',
    'C:\\Users\\MCGI '

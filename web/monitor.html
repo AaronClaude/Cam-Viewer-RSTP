@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>CamViewer — Dual Monitor Output</title>
+    <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'><rect x='2' y='5' width='9' height='8' rx='1.5' fill='%2322d3ee'/><rect x='13' y='5' width='9' height='8' rx='1.5' fill='%230b0f17' stroke='%2322d3ee' stroke-width='1.5'/></svg>">
+    <link rel="stylesheet" href="styles.css">
+    <link rel="stylesheet" href="monitor.css">
+</head>
+<body class="monitor-body">
+<div class="monitor-app" id="monitorApp">
+
+    <!-- Video container (fills window) -->
+    <div class="video-stage" id="videoStage">
+        <cam-player background fit="contain" id="camPlayer"></cam-player>
+    </div>
+
+    <!-- Offline / Error / Reconnecting state -->
+    <div class="monitor-state" id="monitorState" hidden>
+        <div class="box">
+            <div class="spinner" id="stateSpinner"></div>
+            <div class="state-icon" id="stateIcon" hidden>
+                <svg viewBox="0 0 24 24"><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/><path d="M12 9v4M12 17h.01"/></svg>
+            </div>
+            <div class="title" id="stateTitle">Connecting to camera…</div>
+            <div class="msg" id="stateMsg">Establishing low-latency video stream</div>
+        </div>
+    </div>
+
+    <!-- On-Screen Display (HUD Toast) on camera change -->
+    <div class="osd-hud" id="osdHud">
+        <div class="osd-pill">
+            <span class="osd-dot"></span>
+            <span class="osd-name" id="osdName">Connecting…</span>
+            <span class="osd-quality" id="osdQuality">HD</span>
+        </div>
+    </div>
+
+    <!-- Clean mode indicator banner (fades after 2s) -->
+    <div class="clean-mode-banner" id="cleanBanner">
+        <span>Clean Capture Mode Active (Press <kbd>C</kbd> or Double-Click to exit)</span>
+    </div>
+
+    <!-- Top overlay bar (auto-hides on mouse idle) -->
+    <header class="monitor-top" id="monitorTop">
+        <div class="cam-info">
+            <span class="dot online" id="topDot"></span>
+            <div class="meta-texts">
+                <span class="top-name" id="topName">CamViewer Output</span>
+                <span class="top-sub" id="topSub">Dual Monitor Display</span>
+            </div>
+            <div class="top-badges">
+                <span class="badge live" id="liveBadge">LIVE</span>
+                <span class="badge meta" id="resBadge">--</span>
+                <span class="badge meta" id="transBadge">--</span>
+            </div>
+        </div>
+
+        <div class="top-right">
+            <span class="sync-pill" id="syncStatus" title="Synchronized with CamViewer main window">
+                <span class="sync-dot"></span>
+                <span>Synced</span>
+            </span>
+        </div>
+    </header>
+
+    <!-- Bottom overlay bar (auto-hides on mouse idle) -->
+    <footer class="monitor-bottom" id="monitorBottom">
+        <div class="bottom-left">
+            <button class="ctrl" id="prevCamBtn" title="Previous Camera (←)">
+                <svg viewBox="0 0 24 24"><path d="m15 18-6-6 6-6"/></svg>
+            </button>
+            <div class="cam-select-wrap">
+                <select id="camSelect" title="Switch active camera"></select>
+            </div>
+            <button class="ctrl" id="nextCamBtn" title="Next Camera (→)">
+                <svg viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></svg>
+            </button>
+        </div>
+
+        <div class="bottom-right">
+            <button class="ctrl" id="aspectBtn" title="Aspect Ratio: Contain / Cover / Fill (A)">
+                <svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M7 9v6M17 9v6"/></svg>
+                <span id="aspectLabel">FIT</span>
+            </button>
+
+            <button class="ctrl" id="qualityBtn" title="Quality: Toggle HD / SD (H)">
+                <span id="qualityLabel">HD</span>
+            </button>
+
+            <button class="ctrl" id="audioBtn" title="Audio: Mute / Unmute (M)">
+                <svg id="audioIcon" viewBox="0 0 24 24"><path d="M11 5 6 9H2v6h4l5 4z"/><path d="m23 9-6 6M17 9l6 6"/></svg>
+            </button>
+
+            <button class="ctrl" id="cleanBtn" title="Clean Mode: Hide all overlays for clean OBS / vMix capture (C)">
+                <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="m4.93 4.93 14.14 14.14"/></svg>
+                <span>CLEAN</span>
+            </button>
+
+            <button class="ctrl" id="fullBtn" title="Fullscreen (F)">
+                <svg viewBox="0 0 24 24"><path d="M8 3H5a2 2 0 0 0-2 2v3M21 8V5a2 2 0 0 0-2-2h-3M3 16v3a2 2 0 0 0 2 2h3M16 21h3a2 2 0 0 0 2-2v-3"/></svg>
+            </button>
+        </div>
+    </footer>
+
+</div>
+
+<script type="module" src="monitor.js"></script>
+</body>
+</html>
+

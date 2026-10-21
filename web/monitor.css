@@ -1,0 +1,317 @@
+/* ================================================================ Dual Monitor Styles */
+:root {
+    --monitor-bg: #000000;
+}
+
+html, body.monitor-body {
+    width: 100vw;
+    height: 100vh;
+    margin: 0;
+    padding: 0;
+    background: var(--monitor-bg) !important;
+    overflow: hidden;
+    user-select: none;
+    -webkit-user-select: none;
+}
+
+/* Mouse idle: hide cursor and overlay controls */
+body.monitor-body.idle {
+    cursor: none;
+}
+body.monitor-body.idle #monitorTop,
+body.monitor-body.idle #monitorBottom {
+    opacity: 0;
+    pointer-events: none;
+}
+body.monitor-body.idle #monitorTop {
+    transform: translateY(-10px);
+}
+body.monitor-body.idle #monitorBottom {
+    transform: translateY(10px);
+}
+
+/* ================================================================ Layout */
+.monitor-app {
+    position: relative;
+    width: 100vw;
+    height: 100vh;
+    overflow: hidden;
+    background: #000;
+}
+
+.video-stage {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    background: #000;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    z-index: 1;
+    transform: translateZ(0);
+    backface-visibility: hidden;
+    will-change: transform;
+}
+
+.video-stage cam-player {
+    width: 100%;
+    height: 100%;
+    display: block;
+    background: #000;
+    transform: translateZ(0);
+    backface-visibility: hidden;
+    will-change: transform;
+}
+
+.video-stage video {
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+    background: #000;
+    transform: translateZ(0);
+    backface-visibility: hidden;
+    will-change: transform;
+}
+
+/* ================================================================ State overlay */
+.monitor-state {
+    position: absolute;
+    inset: 0;
+    display: grid;
+    place-items: center;
+    text-align: center;
+    color: var(--muted);
+    background: rgba(0, 0, 0, .85);
+    backdrop-filter: blur(8px);
+    z-index: 10;
+    transition: opacity .3s;
+}
+
+.monitor-state .box {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 12px;
+    max-width: 420px;
+    padding: 24px;
+}
+
+.monitor-state .title {
+    color: var(--text);
+    font-size: 18px;
+    font-weight: 700;
+    letter-spacing: .2px;
+}
+
+.monitor-state .msg {
+    font-size: 14px;
+    color: var(--muted);
+}
+
+/* ================================================================ OSD Toast */
+.osd-hud {
+    position: absolute;
+    top: 24px;
+    left: 50%;
+    transform: translateX(-50%) translateY(-20px);
+    opacity: 0;
+    pointer-events: none;
+    z-index: 20;
+    transition: transform .35s var(--ease), opacity .35s var(--ease);
+}
+
+.osd-hud.show {
+    opacity: 1;
+    transform: translateX(-50%) translateY(0);
+}
+
+.osd-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    padding: 10px 20px;
+    border-radius: 9999px;
+    background: rgba(15, 21, 32, .88);
+    backdrop-filter: blur(14px);
+    border: 1px solid rgba(255, 255, 255, .15);
+    box-shadow: 0 12px 36px rgba(0, 0, 0, .8);
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--text);
+}
+
+.osd-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--ok);
+    box-shadow: 0 0 8px var(--ok);
+}
+
+.osd-quality {
+    font-size: 11px;
+    font-weight: 700;
+    padding: 2px 7px;
+    border-radius: 5px;
+    background: rgba(34, 211, 238, .2);
+    color: var(--accent);
+    letter-spacing: .5px;
+}
+
+/* ================================================================ Clean Mode */
+.clean-mode-banner {
+    position: absolute;
+    top: 24px;
+    left: 50%;
+    transform: translateX(-50%) translateY(-30px);
+    opacity: 0;
+    pointer-events: none;
+    z-index: 30;
+    padding: 8px 18px;
+    border-radius: 8px;
+    background: rgba(15, 21, 32, .92);
+    border: 1px solid var(--accent);
+    color: var(--text);
+    font-size: 12px;
+    font-weight: 600;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, .6);
+    transition: all .3s var(--ease);
+}
+
+.clean-mode-banner.show {
+    opacity: 1;
+    transform: translateX(-50%) translateY(0);
+}
+
+body.clean-mode {
+    cursor: none !important;
+}
+
+body.clean-mode #monitorTop,
+body.clean-mode #monitorBottom,
+body.clean-mode #osdHud {
+    display: none !important;
+}
+
+/* ================================================================ Overlays */
+.monitor-top,
+.monitor-bottom {
+    position: absolute;
+    left: 0;
+    right: 0;
+    z-index: 15;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 14px 20px;
+    pointer-events: auto;
+    transition: opacity .25s var(--ease), transform .25s var(--ease);
+}
+
+.monitor-top {
+    top: 0;
+    background: linear-gradient(rgba(0, 0, 0, .75), rgba(0, 0, 0, 0));
+}
+
+.monitor-bottom {
+    bottom: 0;
+    background: linear-gradient(rgba(0, 0, 0, 0), rgba(0, 0, 0, .8));
+}
+
+.cam-info {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    min-width: 0;
+}
+
+.meta-texts {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+}
+
+.top-name {
+    font-size: 15px;
+    font-weight: 700;
+    color: #fff;
+    text-shadow: 0 1px 3px rgba(0, 0, 0, .8);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.top-sub {
+    font-size: 12px;
+    color: var(--muted);
+    text-shadow: 0 1px 2px rgba(0, 0, 0, .8);
+}
+
+.top-badges {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin-left: 8px;
+}
+
+.sync-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 10px;
+    border-radius: 9999px;
+    background: rgba(255, 255, 255, .08);
+    backdrop-filter: blur(8px);
+    border: 1px solid rgba(255, 255, 255, .1);
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--muted);
+}
+
+.sync-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--ok);
+    box-shadow: 0 0 6px var(--ok);
+}
+
+.sync-pill.disconnected .sync-dot {
+    background: var(--dim);
+    box-shadow: none;
+}
+
+/* ================================================================ Bottom Controls */
+.bottom-left,
+.bottom-right {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.cam-select-wrap select {
+    height: 34px;
+    padding: 0 12px;
+    border-radius: 9px;
+    border: 1px solid rgba(255, 255, 255, .15);
+    background: rgba(15, 21, 32, .85);
+    backdrop-filter: blur(8px);
+    color: var(--text);
+    font-weight: 600;
+    font-size: 12px;
+    outline: none;
+    cursor: pointer;
+    transition: border-color .15s;
+}
+
+.cam-select-wrap select:focus {
+    border-color: var(--accent);
+}
+
+.ctrl.clean-active {
+    background: var(--accent);
+    color: var(--accent-ink);
+}
+

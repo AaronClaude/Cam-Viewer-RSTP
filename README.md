@@ -37,6 +37,11 @@ Tapo app → camera → ⚙ → Advanced Settings → Camera Account.
 `stream1` = HD and `stream2` = SD (used in grid view).
 
 ## Features
+- **Dual Monitor / Output Window (OBS & vMix):** Click the dual-monitor button or press **`O`** to pop out a clean, dedicated output window (like Zoom Dual Monitors) that shows only the current camera from the main window.
+  - **OBS Studio & vMix Ready:** Perfectly sized and titled (`CamViewer — Dual Monitor Output`) for seamless Window Capture or direct OBS Browser Source (`http://localhost:8080/monitor`).
+  - **Live Synchronization:** Automatically tracks whatever camera is active on the main screen (including manual switching, tour mode cycles, and keys `1`–`9`).
+  - **Clean Capture Mode (`C`):** Completely suppresses all on-screen overlays and mouse cursor for broadcast-quality clean capture.
+  - **Aspect Ratio Control (`A`):** Quickly toggle between Fit (Letterbox), Fill (Crop), and Stretch (16:9).
 - **Live Pan / Tilt (PTZ) Controls:** Click the camera-move button or press **`P`** to display a minimalist floating glass D-pad. Supports click-to-nudge, hold-to-pan, and keyboard navigation (**`W` `A` `S` `D`**).
 - **Switching cameras:** click in the sidebar or the thumbnail strip, or use keys `1`–`9` and `←`/`→`.
 - **Layouts:** single view or 2×2 and 3×3 grids. Grids use the lower-quality stream to save bandwidth, and you can toggle HD/SD in single view.

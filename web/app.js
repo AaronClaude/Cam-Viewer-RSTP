@@ -556,13 +556,17 @@ function selectCamera(id, {fromList = false} = {}) {
 
     if (state.layout !== 1) {
         // in grid view: jump to the page holding this camera
-        if (fromList) { setLayout(1); return; }
+        if (fromList) { setLayout(1); sendStateToMonitor(); return; }
         const page = Math.floor(state.cameras.findIndex(c => c.id === id) / state.layout);
         if (page !== state.page) { state.page = page; renderStage(); }
         renderSidebar();
+        sendStateToMonitor();
         return;
     }
-    if (!changed && $('.single .tile')) return;
+    if (!changed && $('.single .tile')) {
+        sendStateToMonitor();
+        return;
+    }
 
     // swap camera in place (keeps layout stable, no flash)
     const tile = $('.single .tile');
@@ -578,6 +582,7 @@ function selectCamera(id, {fromList = false} = {}) {
         renderStage();
     }
     renderSidebar();
+    sendStateToMonitor();
 }
 
 function step(delta) {
@@ -620,6 +625,7 @@ function toggleQuality() {
     const btn = $('[data-act="quality"]', tile);
     if (btn) btn.textContent = state.quality.toUpperCase();
     toast(`Switched to ${state.quality === 'hd' ? 'HD (main stream)' : 'SD (sub stream)'}`);
+    sendStateToMonitor();
 }
 
 function toggleTour() {
@@ -637,11 +643,132 @@ function toggleTour() {
     toast('Tour mode on: switching every 10 s');
 }
 
+/* ================================================================ dual monitor */
+let dualMonitorWindow = null;
+let monitorChannel = null;
+let monitorHeartbeatTimeout = null;
+let monitorActive = false;
+
+function setupDualMonitorSync() {
+    if ('BroadcastChannel' in window) {
+        try {
+            monitorChannel = new BroadcastChannel('camviewer_dual_monitor');
+            monitorChannel.onmessage = e => {
+                const data = e.data;
+                if (!data) return;
+                if (data.type === 'REQUEST_STATE') {
+                    sendStateToMonitor();
+                } else if (data.type === 'SWITCH_CAMERA') {
+                    if (data.id && camById(data.id)) {
+                        selectCamera(data.id, { fromList: true });
+                    }
+                } else if (data.type === 'HEARTBEAT') {
+                    setMonitorConnected(true);
+                } else if (data.type === 'MONITOR_CLOSING') {
+                    setMonitorConnected(false);
+                }
+            };
+        } catch (err) {
+            console.warn('BroadcastChannel error:', err);
+        }
+    }
+
+    window.addEventListener('storage', e => {
+        if (e.key === 'cv_monitor_request_state') {
+            sendStateToMonitor();
+        } else if (e.key === 'cv_monitor_switch_cam') {
+            try {
+                const req = JSON.parse(e.newValue);
+                if (req?.id && camById(req.id)) selectCamera(req.id, { fromList: true });
+            } catch {}
+        }
+    });
+}
+
+function setMonitorConnected(connected) {
+    monitorActive = connected;
+    const btn = $('#dualMonitorBtn');
+    if (btn) {
+        btn.classList.toggle('active-monitor', connected);
+        btn.title = connected
+            ? 'Dual Monitor: Active (Click to focus window) (O)'
+            : 'Dual Monitor: Output window for OBS / vMix / 2nd screen (O)';
+    }
+    clearTimeout(monitorHeartbeatTimeout);
+    if (connected) {
+        monitorHeartbeatTimeout = setTimeout(() => {
+            setMonitorConnected(false);
+        }, 4500);
+    }
+}
+
+function sendStateToMonitor() {
+    const cam = selected();
+    if (!cam) return;
+    const payload = {
+        type: 'ACTIVE_STATE',
+        camera: cam,
+        quality: state.quality,
+        muted: state.muted,
+        allCameras: state.cameras.map(c => ({
+            id: c.id,
+            name: c.name,
+            host: c.host,
+            group: c.group,
+            streams: c.streams,
+            status: c.status,
+        })),
+    };
+    if (monitorChannel) {
+        try {
+            monitorChannel.postMessage(payload);
+        } catch {}
+    }
+    try {
+        localStorage.setItem('cv_dual_current_camera', JSON.stringify({
+            camera: cam,
+            quality: state.quality,
+            muted: state.muted,
+            timestamp: Date.now(),
+        }));
+    } catch {}
+}
+
+function openDualMonitor() {
+    if (dualMonitorWindow && !dualMonitorWindow.closed) {
+        dualMonitorWindow.focus();
+        sendStateToMonitor();
+        toast('Dual Monitor window focused', 'online');
+        return;
+    }
+
+    const width = 1280;
+    const height = 720;
+    const screenLeft = window.screenLeft !== undefined ? window.screenLeft : window.screenX;
+    const screenTop = window.screenTop !== undefined ? window.screenTop : window.screenY;
+    const left = screenLeft + 80;
+    const top = screenTop + 80;
+
+    const features = `width=${width},height=${height},left=${left},top=${top},menubar=no,toolbar=no,location=no,status=no,resizable=yes,scrollbars=no`;
+    dualMonitorWindow = window.open('monitor.html', 'CamViewerDualMonitor', features);
+
+    if (!dualMonitorWindow) {
+        toast('Popup blocked! Please allow popups for CamViewer to open the Dual Monitor window.', 'auth');
+        return;
+    }
+
+    dualMonitorWindow.focus();
+    setMonitorConnected(true);
+    sendStateToMonitor();
+    toast('Dual Monitor opened — ready for OBS / vMix / 2nd screen', 'online');
+}
+
 $('#layoutSwitch').addEventListener('click', e => {
     const b = e.target.closest('button[data-layout]');
     if (b) setLayout(+b.dataset.layout);
 });
 $('#tourBtn').addEventListener('click', toggleTour);
+$('#dualMonitorBtn')?.addEventListener('click', openDualMonitor);
 $('#addBtn').addEventListener('click', () => openModal());
 $('#helpBtn').addEventListener('click', () => { $('#helpModal').hidden = false; });
 $('#menuBtn').addEventListener('click', () => el.app.classList.toggle('menu-open'));
@@ -921,6 +1048,7 @@ document.addEventListener('keydown', e => {
         case 'c': if (tile) snapshot(tile); break;
         case 'm': setMuted(!state.muted); break;
         case 'h': toggleQuality(); break;
+        case 'o': openDualMonitor(); break;
         case 'p': togglePtz(tile || $('.tile')); break;
         case 'w':
         case 'a':
@@ -1002,6 +1130,7 @@ async function poll() {
             const c = camById(s.dataset.id);
             if (c) $('.dot', s).className = `dot ${c.status.status}`;
         });
+        sendStateToMonitor();
     } catch { /* server unreachable; try again next tick */ }
 }
 
@@ -1015,6 +1144,8 @@ async function poll() {
     }
     renderSidebar();
     renderStage();
+    setupDualMonitorSync();
+    sendStateToMonitor();
     if (location.hash.includes('add')) setTimeout(openModal, 100);
     if (location.hash.includes('ptz')) setTimeout(() => $('[data-act="ptz"]')?.click(), 400);
     setInterval(poll, 5000);

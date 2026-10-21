@@ -38,6 +38,19 @@
 11:05:20.122 INF [api] listen addr=127.0.0.1:1984
 11:05:20.126 INF [webrtc] listen tcp addr=[::]:8555
 11:05:20.128 INF [webrtc] listen udp addr=192.168.254.144:8555
-11:34:52.222 INF go2rtc platform=windows/amd64 revision=b5948cf version=1.9.14
-11:34:52.222 INF config path="C:\\Users\\MCGI CAINTA\\Documents\\GitHub\\Cam-Viewer-RSTP\\data\\go2rtc.yaml"
-11:34:52.223 ERR [api] listen error="listen tcp 127.0.0.1:1984: bind: Only one usage of each socket address (protocol/network address/port) is normally permitted."
+11:35:58.303 INF go2rtc platform=windows/amd64 revision=b5948cf version=1.9.14
+11:35:58.304 INF config path="C:\\Users\\MCGI CAINTA\\Documents\\CamViewer\\data\\go2rtc.yaml"
+11:35:58.305 ERR [api] listen error="listen tcp 127.0.0.1:1984: bind: Only one usage of each socket address (protocol/network address/port) is normally permitted."
+11:42:58.823 INF go2rtc platform=windows/amd64 revision=b5948cf version=1.9.14
+11:42:58.824 INF config path="C:\\Users\\MCGI CAINTA\\Documents\\CamViewer\\data\\go2rtc.yaml"
+11:42:58.825 ERR [api] listen error="listen tcp 127.0.0.1:1984: bind: Only one usage of each socket address (protocol/network address/port) is normally permitted."
+11:58:29.952 INF go2rtc platform=windows/amd64 revision=b5948cf version=1.9.14
+11:58:29.952 INF config path="C:\\Users\\MCGI CAINTA\\Documents\\CamViewer\\data\\go2rtc.yaml"
+11:58:29.953 INF [api] listen addr=127.0.0.1:1984
+11:58:29.957 INF [webrtc] listen tcp addr=[::]:8555
+11:58:29.960 INF [webrtc] listen udp addr=192.168.254.144:8555
+12:02:24.124 INF go2rtc platform=windows/amd64 revision=b5948cf version=1.9.14
+12:02:24.124 INF config path="C:\\Users\\MCGI CAINTA\\Documents\\GitHub\\Cam-Viewer-RSTP\\data\\go2rtc.yaml"
+12:02:24.125 INF [api] listen addr=127.0.0.1:1984
+12:02:24.129 INF [webrtc] listen tcp addr=[::]:8555
+12:02:24.131 INF [webrtc] listen udp addr=192.168.254.144:8555
