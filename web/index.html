@@ -1,0 +1,198 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>CamViewer</title>
+    <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'><circle cx='12' cy='12' r='10' fill='%2322d3ee'/><circle cx='12' cy='12' r='4' fill='%230b0f17'/></svg>">
+    <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<div class="app" id="app">
+
+    <!-- ============ Sidebar ============ -->
+    <aside class="sidebar" id="sidebar">
+        <div class="brand">
+            <span class="brand-dot"></span>
+            <span class="brand-name">CamViewer</span>
+        </div>
+
+        <div class="search">
+            <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+            <input id="search" type="search" placeholder="Search cameras" autocomplete="off">
+            <kbd>/</kbd>
+        </div>
+
+        <div class="cam-list" id="camList"></div>
+
+        <button class="btn btn-primary btn-block" id="addBtn">
+            <svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>
+            Add camera
+        </button>
+    </aside>
+
+    <!-- ============ Main ============ -->
+    <main class="main">
+        <header class="topbar">
+            <button class="icon-btn only-mobile" id="menuBtn" title="Cameras">
+                <svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/></svg>
+            </button>
+            <div class="title-block">
+                <h1 id="viewTitle">Live</h1>
+                <span class="subtitle" id="viewSubtitle"></span>
+            </div>
+
+            <div class="topbar-actions">
+                <div class="segmented" id="layoutSwitch" role="tablist" title="Layout (G)">
+                    <button data-layout="1" title="Single view">
+                        <svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/></svg>
+                    </button>
+                    <button data-layout="4" title="2 × 2 grid">
+                        <svg viewBox="0 0 24 24"><rect x="3" y="4" width="8" height="7" rx="1.5"/><rect x="13" y="4" width="8" height="7" rx="1.5"/><rect x="3" y="13" width="8" height="7" rx="1.5"/><rect x="13" y="13" width="8" height="7" rx="1.5"/></svg>
+                    </button>
+                    <button data-layout="9" title="3 × 3 grid">
+                        <svg viewBox="0 0 24 24"><g><rect x="3" y="4" width="5" height="4.5" rx="1"/><rect x="9.5" y="4" width="5" height="4.5" rx="1"/><rect x="16" y="4" width="5" height="4.5" rx="1"/><rect x="3" y="9.75" width="5" height="4.5" rx="1"/><rect x="9.5" y="9.75" width="5" height="4.5" rx="1"/><rect x="16" y="9.75" width="5" height="4.5" rx="1"/><rect x="3" y="15.5" width="5" height="4.5" rx="1"/><rect x="9.5" y="15.5" width="5" height="4.5" rx="1"/><rect x="16" y="15.5" width="5" height="4.5" rx="1"/></g></svg>
+                    </button>
+                </div>
+                <button class="icon-btn" id="tourBtn" title="Tour mode: cycle cameras (T)">
+                    <svg viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-3-6.7"/><path d="M21 4v5h-5"/></svg>
+                </button>
+                <button class="icon-btn" id="helpBtn" title="Keyboard shortcuts (?)">
+                    <svg viewBox="0 0 24 24"><rect x="2" y="6" width="20" height="12" rx="2"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 14h10"/></svg>
+                </button>
+            </div>
+        </header>
+
+        <section class="stage" id="stage"></section>
+    </main>
+</div>
+
+<!-- ============ Add / Edit camera modal ============ -->
+<div class="modal-backdrop" id="camModal" hidden>
+    <form class="modal" id="camForm" autocomplete="off">
+        <header class="modal-head">
+            <h2 id="camModalTitle">Add camera</h2>
+            <button type="button" class="icon-btn" data-close title="Close">
+                <svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg>
+            </button>
+        </header>
+
+        <div class="modal-body">
+            <label class="field">
+                <span>Camera Name</span>
+                <input id="f_name" required placeholder="e.g. Front Gate or TapoC211" maxlength="60">
+            </label>
+
+            <label class="field">
+                <span>IP Address</span>
+                <input id="f_host" required placeholder="e.g. 192.168.254.118" inputmode="decimal">
+            </label>
+
+            <div class="row">
+                <label class="field grow">
+                    <span>Camera Username</span>
+                    <input id="f_user" placeholder="Camera username" autocomplete="off">
+                </label>
+                <label class="field grow">
+                    <span>Password</span>
+                    <div class="pw-wrap">
+                        <input id="f_pass" type="password" placeholder="••••••••" autocomplete="new-password">
+                        <button type="button" class="pw-toggle" id="pwToggle" title="Show password">
+                            <svg viewBox="0 0 24 24"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>
+                        </button>
+                    </div>
+                </label>
+            </div>
+
+            <details class="advanced" id="advanced">
+                <summary>Advanced settings</summary>
+                
+                <div class="row">
+                    <label class="field grow">
+                        <span>Group / Location</span>
+                        <input id="f_group" placeholder="e.g. Entrance, Office" list="groupList" maxlength="40">
+                        <datalist id="groupList"></datalist>
+                    </label>
+                    <label class="field port">
+                        <span>Port</span>
+                        <input id="f_port" type="number" min="1" max="65535" value="554">
+                    </label>
+                </div>
+
+                <div class="field">
+                    <span>Brand preset</span>
+                    <div class="chips" id="brandChips">
+                        <button type="button" data-brand="tapo">Tapo</button>
+                        <button type="button" data-brand="hikvision">Hikvision</button>
+                        <button type="button" data-brand="dahua">Dahua</button>
+                        <button type="button" data-brand="reolink">Reolink</button>
+                        <button type="button" data-brand="custom">Other</button>
+                    </div>
+                </div>
+
+                <div class="row">
+                    <label class="field grow">
+                        <span>HD stream path</span>
+                        <input id="f_main" placeholder="stream1">
+                    </label>
+                    <label class="field grow">
+                        <span>SD stream path <em>(optional)</em></span>
+                        <input id="f_sub" placeholder="stream2">
+                    </label>
+                </div>
+
+                <label class="field paste-field">
+                    <span>Quick fill <em>— paste RTSP URL (optional)</em></span>
+                    <input id="f_paste" placeholder="rtsp://192.168.1.10/stream1">
+                </label>
+
+                <p class="hint" id="brandHint"></p>
+            </details>
+
+            <div class="test-result" id="testResult" hidden></div>
+        </div>
+
+        <footer class="modal-foot">
+            <button type="button" class="btn btn-danger-ghost" id="deleteBtn" hidden>Delete</button>
+            <span class="spacer"></span>
+            <button type="button" class="btn btn-ghost" id="testBtn">
+                <svg viewBox="0 0 24 24"><path d="M5 12.55a11 11 0 0 1 14 0M1.4 9a16 16 0 0 1 21.2 0M8.5 16.1a6 6 0 0 1 7 0M12 20h.01"/></svg>
+                Test connection
+            </button>
+            <button type="submit" class="btn btn-primary" id="saveBtn">Save camera</button>
+        </footer>
+    </form>
+</div>
+
+<!-- ============ Shortcuts modal ============ -->
+<div class="modal-backdrop" id="helpModal" hidden>
+    <div class="modal modal-sm">
+        <header class="modal-head">
+            <h2>Keyboard shortcuts</h2>
+            <button type="button" class="icon-btn" data-close title="Close">
+                <svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg>
+            </button>
+        </header>
+        <div class="modal-body shortcuts">
+            <div><kbd>1</kbd>–<kbd>9</kbd><span>Jump to camera</span></div>
+            <div><kbd>←</kbd> <kbd>→</kbd><span>Previous / next camera</span></div>
+            <div><kbd>G</kbd><span>Cycle layout</span></div>
+            <div><kbd>F</kbd><span>Fullscreen</span></div>
+            <div><kbd>C</kbd><span>Save snapshot</span></div>
+            <div><kbd>M</kbd><span>Mute / unmute</span></div>
+            <div><kbd>H</kbd><span>Toggle HD / SD</span></div>
+            <div><kbd>P</kbd><span>Camera controls (PTZ)</span></div>
+            <div><kbd>W</kbd> <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd><span>Pan / Tilt camera</span></div>
+            <div><kbd>T</kbd><span>Tour mode</span></div>
+            <div><kbd>N</kbd><span>Add camera</span></div>
+            <div><kbd>/</kbd><span>Search</span></div>
+        </div>
+    </div>
+</div>
+
+<div class="toasts" id="toasts"></div>
+
+<script type="module" src="app.js"></script>
+</body>
+</html>
+
