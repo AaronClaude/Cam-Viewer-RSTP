@@ -1,0 +1,51 @@
+# -*- mode: python ; coding: utf-8 -*-
+import os
+from pathlib import Path
+
+ROOT = Path.cwd()
+
+a = Analysis(
+    [str(ROOT / 'server' / 'app.py')],
+    pathex=[str(ROOT / 'server')],
+    binaries=[
+        (str(ROOT / 'bin' / 'go2rtc.exe'), 'bin'),
+    ],
+    datas=[
+        (str(ROOT / 'web'), 'web'),
+    ],
+    hiddenimports=[
+        'aiohttp',
+        'aiohttp.web',
+        'aiohappyeyeballs',
+        'yarl',
+        'multidict',
+        'onvif_ptz',
+        'rtsp_probe',
+        'secret_store',
+    ],
+    hookspath=[],
+    hooksconfig={},
+    runtime_hooks=[],
+    excludes=['tkinter', 'unittest', 'pydoc'],
+    win_no_prefer_redirects=False,
+    win_private_assemblies=False,
+    noarchive=False,
+)
+pyz = PYZ(a.pure, a.zipped_data)
+
+exe = EXE(
+    pyz,
+    a.scripts,
+    a.binaries,
+    a.zipfiles,
+    a.datas,
+    [],
+    name='CamViewer',
+    debug=False,
+    bootloader_ignore_signals=False,
+    strip=False,
+    upx=False,
+    console=True,
+    disable_windowed_traceback=False,
+)
+

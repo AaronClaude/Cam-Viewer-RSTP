@@ -1,0 +1,52 @@
+# CamViewer
+
+A simple, modern web viewer for RTSP/IP CCTV cameras (Tapo, Hikvision, Dahua, Reolink, generic).
+
+## Quick Start (Standalone Executable)
+
+Simply double-click **[`CamViewer.exe`](file:///c:/Users/MCGI%20CAINTA/Documents/CamViewer/CamViewer.exe)**!
+- It will start the background video relay.
+- It automatically opens your default web browser to <http://localhost:8080>.
+- To exit, close the console window or press `Ctrl + C`.
+
+*(Optional)* You can also create a desktop shortcut to `CamViewer.exe` for one-click access.
+
+## Run from Source (Developers)
+
+Double-click **`start.bat`** (first run installs virtualenv requirements), or run:
+```powershell
+.\.venv\Scripts\python.exe server\app.py
+```
+
+## How it works
+
+```
+Browser ──WebSocket──▶ server/app.py (aiohttp :8080) ──▶ go2rtc (127.0.0.1:1984) ──RTSP──▶ cameras
+          ◀── WebRTC media (UDP/TCP :8555) ───────────────┘
+```
+
+- **go2rtc** turns RTSP into WebRTC (low latency) with MSE as a fallback.
+- **server/app.py** stores cameras, encrypts passwords with Windows DPAPI, checks camera status,
+  and proxies only the player WebSocket, so passwords never reach the browser.
+- **web/** contains the UI (plain HTML/CSS/JS, no build step).
+
+## Tapo cameras
+
+RTSP needs the **Camera Account**, not your TP-Link cloud login:
+Tapo app → camera → ⚙ → Advanced Settings → Camera Account.
+`stream1` = HD and `stream2` = SD (used in grid view).
+
+## Features
+- **Live Pan / Tilt (PTZ) Controls:** Click the camera-move button or press **`P`** to display a minimalist floating glass D-pad. Supports click-to-nudge, hold-to-pan, and keyboard navigation (**`W` `A` `S` `D`**).
+- **Switching cameras:** click in the sidebar or the thumbnail strip, or use keys `1`–`9` and `←`/`→`.
+- **Layouts:** single view or 2×2 and 3×3 grids. Grids use the lower-quality stream to save bandwidth, and you can toggle HD/SD in single view.
+- **Adding cameras:** brand presets for Tapo, Hikvision, Dahua and Reolink. You can also paste an RTSP URL and it fills in the form.
+- **Status:** green/amber/red dots, a notification when a camera goes offline or comes back, and automatic reconnecting.
+- **Extras:** snapshot, fullscreen, mute, tour mode (cycles cameras every 10 seconds), drag to reorder, groups, search, and a phone-friendly layout.
+
+| Path | Purpose |
+|---|---|
+| `data/cameras.json` | Saved cameras (passwords encrypted) |
+| `data/go2rtc.yaml` | Generated at runtime, contains credentials, do not share |
+| `data/go2rtc.log` | Relay log, check here when a stream won't play |
+
