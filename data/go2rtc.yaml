@@ -8,4 +8,6 @@ webrtc:
   listen: ":8555"
 log:
   level: info
-streams: {}
+streams:
+  cam_506447d5_hd: "rtsp://TapoC211BC89:%40NiaC_9206@192.168.254.118:554/stream1"
+  cam_506447d5_sd: "rtsp://TapoC211BC89:%40NiaC_9206@192.168.254.118:554/stream2"
