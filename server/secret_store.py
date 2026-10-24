@@ -5,7 +5,11 @@ be decrypted by the same Windows user account on the same machine.
 On other platforms it falls back to plain base64 (obfuscation only).
 """
 import base64
+import logging
 import sys
+
+log = logging.getLogger("camviewer")
+_WARNED_DPAPI: set[str] = set()
 
 _PREFIX_DPAPI = "dpapi:"
 _PREFIX_B64 = "b64:"
@@ -59,7 +63,14 @@ def decrypt(stored: str) -> str:
             return _unprotect(base64.b64decode(stored[len(_PREFIX_DPAPI):])).decode()
         if stored.startswith(_PREFIX_B64):
             return base64.b64decode(stored[len(_PREFIX_B64):]).decode()
-    except Exception:
+    except Exception as e:
+        if stored not in _WARNED_DPAPI:
+            _WARNED_DPAPI.add(stored)
+            log.warning(
+                "Could not decrypt saved password (DPAPI error: %s). "
+                "If data/cameras.json was copied from another PC/user, please re-enter the camera password.",
+                e,
+            )
         return ""
     return stored
 

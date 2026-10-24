@@ -353,9 +353,11 @@ kbd {
 .field input::placeholder { color: var(--dim); }
 .paste-field input { border-style: dashed; font-family: ui-monospace, "Cascadia Code", monospace; font-size: 13px; }
 .pw-wrap { position: relative; }
-.pw-wrap input { padding-right: 40px; }
-.pw-toggle { position: absolute; right: 4px; top: 4px; width: 32px; height: 32px; border: 0; background: transparent; color: var(--dim); display: grid; place-items: center; border-radius: 8px; }
+.pw-wrap input { padding-right: 72px; }
+.pw-toggle, .pw-clear { position: absolute; right: 4px; top: 4px; width: 32px; height: 32px; border: 0; background: transparent; color: var(--dim); display: grid; place-items: center; border-radius: 8px; }
+.pw-clear { right: 36px; }
 .pw-toggle:hover { color: var(--text); }
+.pw-clear:hover { color: var(--bad); background: rgba(248, 113, 113, .1); }
 
 .chips { display: flex; flex-wrap: wrap; gap: 6px; }
 .chips button {

@@ -666,6 +666,7 @@ function setupDualMonitorSync() {
                     setMonitorConnected(true);
                 } else if (data.type === 'MONITOR_CLOSING') {
                     setMonitorConnected(false);
+                    api('/api/vcam/stop', {method: 'POST'}).catch(() => {});
                 }
             };
         } catch (err) {
@@ -760,7 +761,18 @@ function openDualMonitor() {
     dualMonitorWindow.focus();
     setMonitorConnected(true);
     sendStateToMonitor();
-    toast('Dual Monitor opened — ready for OBS / vMix / 2nd screen', 'online');
+    api('/api/vcam/start', {
+        method: 'POST',
+        body: { camera_name: selected()?.name || 'CamViewer' }
+    }).then(st => {
+        if (st && st.active) {
+            toast(`Dual Monitor & "${esc(st.device)}" active — select it in Zoom!`, 'online');
+        } else {
+            toast('Dual Monitor opened — ready for OBS / vMix / 2nd screen', 'online');
+        }
+    }).catch(() => {
+        toast('Dual Monitor opened — ready for OBS / vMix / 2nd screen', 'online');
+    });
 }
 
 $('#layoutSwitch').addEventListener('click', e => {
@@ -778,9 +790,10 @@ const form = {
     modal: $('#camModal'), el: $('#camForm'), title: $('#camModalTitle'),
     paste: $('#f_paste'), name: $('#f_name'), group: $('#f_group'),
     host: $('#f_host'), port: $('#f_port'), user: $('#f_user'), pass: $('#f_pass'),
+    pwClear: $('#pwClear'),
     main: $('#f_main'), sub: $('#f_sub'), hint: $('#brandHint'),
     result: $('#testResult'), test: $('#testBtn'), save: $('#saveBtn'), del: $('#deleteBtn'),
-    brand: 'tapo', editing: null,
+    brand: 'tapo', editing: null, clearPass: false,
 };
 
 function setBrand(brand, {fillPaths = true} = {}) {
@@ -799,11 +812,13 @@ function setBrand(brand, {fillPaths = true} = {}) {
 
 function openModal(cam = null) {
     form.editing = cam;
+    form.clearPass = false;
     form.el.reset();
     form.result.hidden = true;
     form.title.textContent = cam ? `Edit ${cam.name}` : 'Add camera';
     form.save.textContent = cam ? 'Save changes' : 'Save camera';
     form.del.hidden = !cam;
+    form.pwClear.hidden = !(cam && cam.has_password);
     $('#advanced').open = false;
     $('#groupList').innerHTML = [...new Set(state.cameras.map(c => c.group).filter(Boolean))]
         .map(g => `<option value="${esc(g)}">`).join('');
@@ -842,6 +857,17 @@ $('#brandChips').addEventListener('click', e => {
 
 $('#pwToggle').addEventListener('click', () => {
     form.pass.type = form.pass.type === 'password' ? 'text' : 'password';
+});
+
+form.pwClear?.addEventListener('click', () => {
+    form.clearPass = true;
+    form.pass.value = '';
+    form.pass.placeholder = 'Cleared — will save without password';
+    form.pwClear.hidden = true;
+});
+
+form.pass.addEventListener('input', () => {
+    if (form.pass.value) form.clearPass = false;
 });
 
 // Auto-fill host if user enters an IP address in the name field
@@ -893,6 +919,7 @@ function formBody() {
         port: +form.port.value || 554,
         username: form.user.value.trim(),
         password: form.pass.value,
+        clear_password: form.clearPass,
         main_path: form.main.value.trim(),
         sub_path: form.sub.value.trim(),
     };

@@ -20,6 +20,8 @@ const state = {
     aspect: 'contain', // contain (FIT) | cover (FILL) | fill (STRETCH)
     muted: true,
     cleanMode: false,
+    vcamActive: true,
+    vcamDevice: 'CamViewer Camera',
     currentStream: '',
 };
 
@@ -42,6 +44,8 @@ const el = {
     liveBadge: $('#liveBadge'),
     resBadge: $('#resBadge'),
     transBadge: $('#transBadge'),
+    vcamStatus: $('#vcamStatus'),
+    vcamLabel: $('#vcamLabel'),
     syncStatus: $('#syncStatus'),
     camSelect: $('#camSelect'),
     prevCamBtn: $('#prevCamBtn'),
@@ -51,6 +55,7 @@ const el = {
     qualityBtn: $('#qualityBtn'),
     qualityLabel: $('#qualityLabel'),
     audioBtn: $('#audioBtn'),
+    vcamBtn: $('#vcamBtn'),
     cleanBtn: $('#cleanBtn'),
     fullBtn: $('#fullBtn'),
 };
@@ -98,6 +103,7 @@ function loadCamera(cam, quality = state.quality, { force = false } = {}) {
 
     updateHeaderUI();
     updateSelectorUI();
+    notifyVcamCameraName(cam.name);
 
     if (!stream) {
         showState('error', cam.name, 'No RTSP stream available for this camera.');
@@ -324,6 +330,145 @@ function createWorkerInterval(fn, intervalMs) {
 }
 
 let backgroundWatchdog = null;
+let vcamWorker = null;
+let vcamWs = null;
+let vcamEncoding = false;
+const vcamCanvas = document.createElement('canvas');
+vcamCanvas.width = 1280;
+vcamCanvas.height = 720;
+const vcamCtx = vcamCanvas.getContext('2d', { alpha: false });
+
+function updateVcamUI(active, deviceName = state.vcamDevice) {
+    state.vcamActive = active;
+    if (deviceName) state.vcamDevice = deviceName;
+    if (el.vcamStatus) {
+        el.vcamStatus.hidden = !active;
+        if (el.vcamLabel) el.vcamLabel.textContent = `${state.vcamDevice} (Zoom)`;
+    }
+    if (el.vcamBtn) {
+        el.vcamBtn.classList.toggle('clean-active', active);
+    }
+}
+
+function notifyVcamCameraName(name) {
+    if (vcamWs && vcamWs.readyState === WebSocket.OPEN) {
+        try {
+            vcamWs.send(JSON.stringify({ type: 'camera', name: name || 'CamViewer' }));
+        } catch {}
+    }
+}
+
+function drawVideoToVcamCanvas(v) {
+    const cw = vcamCanvas.width;
+    const ch = vcamCanvas.height;
+    const vw = v.videoWidth;
+    const vh = v.videoHeight;
+    if (!vw || !vh) return false;
+
+    vcamCtx.fillStyle = '#000';
+    vcamCtx.fillRect(0, 0, cw, ch);
+
+    if (state.aspect === 'fill') {
+        vcamCtx.drawImage(v, 0, 0, cw, ch);
+    } else if (state.aspect === 'cover') {
+        const scale = Math.max(cw / vw, ch / vh);
+        const dw = vw * scale;
+        const dh = vh * scale;
+        vcamCtx.drawImage(v, (cw - dw) / 2, (ch - dh) / 2, dw, dh);
+    } else {
+        // contain (FIT)
+        const scale = Math.min(cw / vw, ch / vh);
+        const dw = vw * scale;
+        const dh = vh * scale;
+        vcamCtx.drawImage(v, (cw - dw) / 2, (ch - dh) / 2, dw, dh);
+    }
+    return true;
+}
+
+function startVirtualCamera() {
+    if (vcamWs && (vcamWs.readyState === WebSocket.OPEN || vcamWs.readyState === WebSocket.CONNECTING)) {
+        return;
+    }
+    const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
+    vcamWs = new WebSocket(`${proto}//${location.host}/api/vcam/ws`);
+    vcamWs.binaryType = 'arraybuffer';
+
+    vcamWs.onopen = () => {
+        if (state.currentCam?.name) notifyVcamCameraName(state.currentCam.name);
+    };
+
+    vcamWs.onmessage = ev => {
+        if (typeof ev.data === 'string') {
+            try {
+                const msg = JSON.parse(ev.data);
+                if (msg.type === 'status') {
+                    updateVcamUI(Boolean(msg.active), msg.device);
+                }
+            } catch {}
+        }
+    };
+
+    vcamWs.onclose = () => {
+        vcamWs = null;
+        if (state.vcamActive) {
+            setTimeout(() => { if (state.vcamActive) startVirtualCamera(); }, 2000);
+        }
+    };
+
+    if (!vcamWorker) {
+        vcamWorker = createWorkerInterval(() => {
+            if (!state.vcamActive || !vcamWs || vcamWs.readyState !== WebSocket.OPEN) return;
+            if (vcamEncoding || vcamWs.bufferedAmount > 0) return;
+            const v = el.player?.video;
+            if (!v || !v.videoWidth) return;
+
+            vcamEncoding = true;
+            try {
+                if (drawVideoToVcamCanvas(v)) {
+                    vcamCanvas.toBlob(blob => {
+                        vcamEncoding = false;
+                        if (blob && vcamWs && vcamWs.readyState === WebSocket.OPEN && vcamWs.bufferedAmount === 0) {
+                            blob.arrayBuffer().then(buf => {
+                                if (vcamWs && vcamWs.readyState === WebSocket.OPEN) vcamWs.send(buf);
+                            }).catch(() => {});
+                        }
+                    }, 'image/jpeg', 0.82);
+                } else {
+                    vcamEncoding = false;
+                }
+            } catch {
+                vcamEncoding = false;
+            }
+        }, 50); // 20 FPS capture fed into 30 FPS Virtual Camera repeater
+    }
+}
+
+async function stopVirtualCamera() {
+    state.vcamActive = false;
+    updateVcamUI(false);
+    if (vcamWorker) {
+        vcamWorker.stop();
+        vcamWorker = null;
+    }
+    if (vcamWs) {
+        try { vcamWs.close(); } catch {}
+        vcamWs = null;
+    }
+    try {
+        await fetch('/api/vcam/stop', { method: 'POST' });
+    } catch {}
+}
+
+function toggleVirtualCamera() {
+    if (state.vcamActive) {
+        stopVirtualCamera();
+        showOsd('Zoom Virtual Camera Off', state.quality);
+    } else {
+        state.vcamActive = true;
+        startVirtualCamera();
+        showOsd(`Zoom Camera On: ${state.vcamDevice}`, state.quality);
+    }
+}
 
 function setupBackgroundKeepAlive() {
     requestWakeLock();
@@ -394,11 +539,13 @@ function setupSync() {
     // Request active state on load
     requestStateFromMain();
 
-    // Setup worker background keep-alive for uninterrupted OBS/vMix streaming
+    // Setup worker background keep-alive for uninterrupted OBS/vMix/Zoom streaming
     setupBackgroundKeepAlive();
+    startVirtualCamera();
 
     window.addEventListener('beforeunload', () => {
         if (backgroundWatchdog) backgroundWatchdog.stop();
+        stopVirtualCamera();
         if (channel) {
             try { channel.postMessage({ type: 'MONITOR_CLOSING' }); } catch {}
         }
@@ -450,6 +597,7 @@ resetIdleTimer();
 el.aspectBtn.addEventListener('click', toggleAspect);
 el.qualityBtn.addEventListener('click', toggleQuality);
 el.audioBtn.addEventListener('click', toggleMute);
+el.vcamBtn?.addEventListener('click', toggleVirtualCamera);
 el.cleanBtn.addEventListener('click', toggleCleanMode);
 el.fullBtn.addEventListener('click', toggleFullscreen);
 
@@ -476,6 +624,9 @@ document.addEventListener('keydown', e => {
             break;
         case 'c':
             toggleCleanMode();
+            break;
+        case 'v':
+            toggleVirtualCamera();
             break;
         case 'm':
             toggleMute();
