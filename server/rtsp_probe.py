@@ -22,21 +22,26 @@ def _parse_auth_params(header: str) -> dict:
     return {m[0].lower(): (m[1] or m[2]) for m in re.findall(r'(\w+)=(?:"([^"]*)"|([^,\s]*))', header)}
 
 
+def _q(s: str) -> str:
+    """Escape backslashes and double quotes for Digest authentication quoted-strings."""
+    return str(s).replace("\\", "\\\\").replace('"', '\\"')
+
+
 def _digest_header(params: dict, method: str, uri: str, user: str, pwd: str) -> str:
     realm, nonce = params.get("realm", ""), params.get("nonce", "")
     ha1 = _md5(f"{user}:{realm}:{pwd}")
     ha2 = _md5(f"{method}:{uri}")
-    parts = [f'username="{user}"', f'realm="{realm}"', f'nonce="{nonce}"', f'uri="{uri}"']
+    parts = [f'username="{_q(user)}"', f'realm="{_q(realm)}"', f'nonce="{_q(nonce)}"', f'uri="{_q(uri)}"']
     qop = params.get("qop")
-    if qop and "auth" in qop.split(","):
+    if qop and "auth" in [x.strip() for x in qop.split(",")]:
         nc, cnonce = "00000001", os.urandom(8).hex()
         response = _md5(f"{ha1}:{nonce}:{nc}:{cnonce}:auth:{ha2}")
-        parts += [f"qop=auth", f"nc={nc}", f'cnonce="{cnonce}"']
+        parts += [f"qop=auth", f"nc={nc}", f'cnonce="{_q(cnonce)}"']
     else:
         response = _md5(f"{ha1}:{nonce}:{ha2}")
     parts.append(f'response="{response}"')
     if "opaque" in params:
-        parts.append(f'opaque="{params["opaque"]}"')
+        parts.append(f'opaque="{_q(params["opaque"])}"')
     if "algorithm" in params:
         parts.append(f'algorithm={params["algorithm"]}')
     return "Digest " + ", ".join(parts)

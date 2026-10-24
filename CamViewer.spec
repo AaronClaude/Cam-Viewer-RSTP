@@ -1,18 +1,21 @@
 # -*- mode: python ; coding: utf-8 -*-
 import os
 from pathlib import Path
+from PyInstaller.utils.hooks import collect_all
 
 ROOT = Path.cwd()
+
+pyvirtualcam_datas, pyvirtualcam_binaries, pyvirtualcam_hiddenimports = collect_all('pyvirtualcam')
 
 a = Analysis(
     [str(ROOT / 'server' / 'app.py')],
     pathex=[str(ROOT / 'server')],
     binaries=[
         (str(ROOT / 'bin' / 'go2rtc.exe'), 'bin'),
-    ],
+    ] + pyvirtualcam_binaries,
     datas=[
         (str(ROOT / 'web'), 'web'),
-    ],
+    ] + pyvirtualcam_datas,
     hiddenimports=[
         'aiohttp',
         'aiohttp.web',
@@ -24,12 +27,14 @@ a = Analysis(
         'secret_store',
         'virtual_cam',
         'pyvirtualcam',
+        'pyvirtualcam._native_windows_obs',
+        'pyvirtualcam._native_windows_unity_capture',
         'numpy',
         'PIL',
         'PIL.Image',
         'PIL.ImageDraw',
         'PIL.ImageFont',
-    ],
+    ] + pyvirtualcam_hiddenimports,
     hookspath=[],
     hooksconfig={},
     runtime_hooks=[],
@@ -56,4 +61,3 @@ exe = EXE(
     console=True,
     disable_windowed_traceback=False,
 )
-

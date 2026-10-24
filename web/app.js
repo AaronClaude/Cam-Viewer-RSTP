@@ -866,8 +866,10 @@ form.pwClear?.addEventListener('click', () => {
     form.pwClear.hidden = true;
 });
 
-form.pass.addEventListener('input', () => {
-    if (form.pass.value) form.clearPass = false;
+['input', 'change', 'paste'].forEach(evt => {
+    form.pass.addEventListener(evt, () => {
+        if (form.pass.value) form.clearPass = false;
+    });
 });
 
 // Auto-fill host if user enters an IP address in the name field
@@ -881,7 +883,7 @@ form.name.addEventListener('input', () => {
 // Paste "rtsp://user:pass@192.168.1.10:554/stream1" → fill the form.
 form.paste.addEventListener('input', () => {
     const raw = form.paste.value.trim();
-    const m = raw.match(/^rtsps?:\/\/(?:([^:@/]*)(?::([^@/]*))?@)?([^:/?#]+)(?::(\d+))?(\/[^\s]*)?$/i);
+    const m = raw.match(/^rtsps?:\/\/(?:([^:@/]+)(?::(.*))?@)?([^:/?#]+)(?::(\d+))?(\/[^\s]*)?$/i);
     if (!m) return;
     const [, user, pass, host, port, path = ''] = m;
     const p = path.replace(/^\//, '');
@@ -918,7 +920,7 @@ function formBody() {
         host: ensureHost(),
         port: +form.port.value || 554,
         username: form.user.value.trim(),
-        password: form.pass.value,
+        password: form.pass.value.trim(),
         clear_password: form.clearPass,
         main_path: form.main.value.trim(),
         sub_path: form.sub.value.trim(),

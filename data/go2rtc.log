@@ -215,3 +215,24 @@
 15:18:32.374 WRN github.com/AlexxIT/go2rtc/internal/streams/producer.go:170 > error=EOF url=rtsp://TapoC211C4E2:%40NiaC_9206@192.168.254.117:554/stream1
 15:18:32.561 WRN github.com/AlexxIT/go2rtc/internal/streams/producer.go:170 > error=EOF url=rtsp://TapoC211C4E2:%40NiaC_9206@192.168.254.117:554/stream1
 15:18:32.701 WRN github.com/AlexxIT/go2rtc/internal/streams/producer.go:170 > error=EOF url=rtsp://TapoC211C4E2:%40NiaC_9206@192.168.254.117:554/stream1
+16:56:16.727 ERR github.com/AlexxIT/go2rtc/internal/mjpeg/mjpeg.go:82 > error="streams: wrong response on DESCRIBE"
+17:21:18.571 INF go2rtc platform=windows/amd64 revision=b5948cf version=1.9.14
+17:21:18.571 INF config path="C:\\Users\\MCGI CAINTA\\Documents\\GitHub\\Cam-Viewer-RSTP\\data\\go2rtc.yaml"
+17:21:18.572 INF [api] listen addr=127.0.0.1:1984
+17:21:18.577 INF [webrtc] listen tcp addr=[::]:8555
+17:21:18.579 INF [webrtc] listen udp addr=192.168.254.144:8555
+17:45:21.608 INF go2rtc platform=windows/amd64 revision=b5948cf version=1.9.14
+17:45:21.608 INF config path="C:\\Users\\MCGI CAINTA\\Documents\\GitHub\\Cam-Viewer-RSTP\\data\\go2rtc.yaml"
+17:45:21.609 INF [api] listen addr=127.0.0.1:1984
+17:45:21.613 INF [webrtc] listen tcp addr=[::]:8555
+17:45:21.615 INF [webrtc] listen udp addr=192.168.254.144:8555
+17:45:22.472 INF go2rtc platform=windows/amd64 revision=b5948cf version=1.9.14
+17:45:22.472 INF config path="C:\\Users\\MCGI CAINTA\\Documents\\GitHub\\Cam-Viewer-RSTP\\data\\go2rtc.yaml"
+17:45:22.473 INF [api] listen addr=127.0.0.1:1984
+17:45:22.477 INF [webrtc] listen tcp addr=[::]:8555
+17:45:22.480 INF [webrtc] listen udp addr=192.168.254.144:8555
+17:46:41.946 INF go2rtc platform=windows/amd64 revision=b5948cf version=1.9.14
+17:46:41.946 INF config path="C:\\Users\\MCGI CAINTA\\Documents\\GitHub\\Cam-Viewer-RSTP\\data\\go2rtc.yaml"
+17:46:41.947 INF [api] listen addr=127.0.0.1:1984
+17:46:41.952 INF [webrtc] listen tcp addr=[::]:8555
+17:46:41.954 INF [webrtc] listen udp addr=192.168.254.144:8555

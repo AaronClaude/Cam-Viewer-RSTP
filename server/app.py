@@ -271,7 +271,8 @@ class Go2rtc:
 
     async def put_stream(self, name: str, src: str):
         await self.delete_stream(name)
-        async with self.session.put(f"{GO2RTC_API}/api/streams", params={"name": name, "src": src}) as r:
+        # Use PATCH /api/streams to add/update dynamic streams without YAML body errors
+        async with self.session.patch(f"{GO2RTC_API}/api/streams", params={"name": name, "src": src}) as r:
             if r.status >= 400:
                 log.warning("go2rtc PUT %s failed: %s", name, await r.text())
 
@@ -308,11 +309,12 @@ def clean_camera_input(body: dict, existing: dict | None = None) -> dict:
         raise web.HTTPBadRequest(text="Stream path is required.")
 
     # On edit, an empty password field means "keep the saved one" unless clear_password is set.
-    password = body.get("password") or ""
+    # Trim leading/trailing whitespace to avoid accidental spaces from copy-paste
+    password = str(body.get("password") or "").strip()
     if not password and existing and not body.get("clear_password"):
         enc = existing.get("password", "")
     else:
-        enc = secret_store.encrypt(str(password))
+        enc = secret_store.encrypt(password)
 
     onvif_port = int(body.get("onvif_port") or (existing.get("onvif_port") if existing else 2020) or 2020)
 
@@ -524,8 +526,10 @@ async def vcam_start(request):
 @routes.post("/api/vcam/stop")
 async def vcam_stop(request):
     vcam: virtual_cam.VirtualCameraOutput = request.app["vcam"]
-    status = await asyncio.to_thread(vcam.stop)
-    return web.json_response(status)
+    # Revert to standby screen instead of killing DirectShow feed,
+    # so Zoom / Teams keeps the camera connection alive and healthy.
+    vcam.reset_to_standby()
+    return web.json_response(vcam.status())
 
 
 @routes.get("/api/vcam/ws")
@@ -566,8 +570,8 @@ async def refresh_status(app, cam: dict, full: bool = False):
     prev = status.get(cam["id"], {}).get("status")
     if not full:
         alive = await rtsp_probe.tcp_alive(cam["host"], cam["port"])
-        if alive and prev in ("online", "auth"):
-            return  # keep last full result; don't re-send credentials needlessly
+        if alive and prev == "online":
+            return  # keep online result; re-probe if auth/error so corrected passwords take effect
         if not alive:
             status[cam["id"]] = {"status": "offline", "message": f"{cam['host']} is not reachable."}
             return
@@ -616,6 +620,8 @@ async def status_loop(app):
 async def on_startup(app):
     await app["go2rtc"].start(app["store"])
     app["status_task"] = asyncio.create_task(status_loop(app))
+    # Auto-start Virtual Camera output so Zoom / Teams can detect and select it immediately
+    asyncio.create_task(asyncio.to_thread(app["vcam"].start))
     if not os.environ.get("CAMVIEWER_NO_BROWSER"):
         asyncio.create_task(open_browser(f"http://localhost:{PORT}"))
 
