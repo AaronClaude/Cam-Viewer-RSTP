@@ -21,7 +21,7 @@ const state = {
     muted: true,
     cleanMode: false,
     vcamActive: true,
-    vcamDevice: 'CamViewer Camera',
+    vcamDevice: 'CamViewer',
     currentStream: '',
 };
 

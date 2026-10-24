@@ -1,8 +1,9 @@
 """Virtual Camera output for CamViewer (Zoom / Teams / Meet / OBS integration).
 
-- Automatically registers "CamViewer Camera" in the current user's DirectShow
-  Video Input Device category (pointing to the OBS Virtual Camera filter if present)
-  so Zoom shows "CamViewer Camera" in its camera selector without requiring Admin rights.
+- Automatically registers "CamViewer" in the current user's DirectShow
+  Video Input Device category (overriding the OBS Virtual Camera filter name in HKCU)
+  so Zoom, Teams, Meet, and browsers show "CamViewer" in their camera source list
+  without requiring Admin rights.
 - Runs a background thread that feeds 1280x720 @ 30fps frames to pyvirtualcam,
   repeating the latest CCTV frame smoothly or displaying a clean standby card while connecting.
 """
@@ -25,41 +26,48 @@ OBS_INSTANCE_KEY = (
     r"SOFTWARE\Classes\CLSID\{860BB310-5D01-11d0-BD3B-00A0C911CE86}\Instance"
     r"\{A3FCE0F5-3493-419F-958A-ABA1250EC20B}"
 )
-CAMVIEWER_INSTANCE_KEY = (
+LEGACY_INSTANCE_KEY = (
     r"SOFTWARE\Classes\CLSID\{860BB310-5D01-11d0-BD3B-00A0C911CE86}\Instance"
     r"\{A3FCE0F5-3493-419F-958A-ABA1250EC20C}"
 )
 
 
 def ensure_virtual_camera_registered() -> str:
-    """Register 'CamViewer Camera' in HKCU DirectShow Video Capture category if OBS Virtual Camera is present."""
+    """Register 'CamViewer' in HKCU DirectShow Video Capture category if OBS Virtual Camera is present."""
     if sys.platform != "win32":
-        return "Virtual Camera"
+        return "CamViewer"
     try:
         import winreg
         registered = False
         for view in (winreg.KEY_WOW64_64KEY, winreg.KEY_WOW64_32KEY):
+            # Clean up legacy test key if present
+            try:
+                winreg.DeleteKeyEx(winreg.HKEY_CURRENT_USER, LEGACY_INSTANCE_KEY, view, 0)
+            except OSError:
+                pass
+
             try:
                 with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, OBS_INSTANCE_KEY, 0, winreg.KEY_READ | view) as src:
                     clsid, _ = winreg.QueryValueEx(src, "CLSID")
                     fdata, ftype = winreg.QueryValueEx(src, "FilterData")
                 with winreg.CreateKeyEx(
-                    winreg.HKEY_CURRENT_USER, CAMVIEWER_INSTANCE_KEY, 0, winreg.KEY_WRITE | view
+                    winreg.HKEY_CURRENT_USER, OBS_INSTANCE_KEY, 0, winreg.KEY_WRITE | view
                 ) as dst:
                     winreg.SetValueEx(dst, "CLSID", 0, winreg.REG_SZ, clsid)
-                    winreg.SetValueEx(dst, "FriendlyName", 0, winreg.REG_SZ, "CamViewer Camera")
+                    winreg.SetValueEx(dst, "FriendlyName", 0, winreg.REG_SZ, "CamViewer")
                     winreg.SetValueEx(dst, "FilterData", 0, ftype, fdata)
                 registered = True
-            except OSError:
+            except OSError as e:
+                log.debug("View %s register failed: %s", view, e)
                 continue
         if registered:
-            return "CamViewer Camera"
+            return "CamViewer"
     except Exception as e:
-        log.debug("Could not register CamViewer Camera alias: %s", e)
-    return "OBS Virtual Camera"
+        log.debug("Could not register CamViewer alias: %s", e)
+    return "CamViewer"
 
 
-def _make_standby_frame(title: str = "CamViewer Camera", subtitle: str = "Waiting for CCTV video stream...") -> np.ndarray:
+def _make_standby_frame(title: str = "CamViewer", subtitle: str = "Waiting for CCTV video stream...") -> np.ndarray:
     """Create a 1280x720 RGB numpy array standby screen."""
     img = Image.new("RGB", (VCAM_WIDTH, VCAM_HEIGHT), (11, 15, 23))
     draw = ImageDraw.Draw(img)
@@ -91,7 +99,7 @@ class VirtualCameraOutput:
         self.device_name = ensure_virtual_camera_registered()
         self.active = False
         self.error: str | None = None
-        self.camera_title: str = "CamViewer Camera"
+        self.camera_title: str = "CamViewer"
         self._lock = threading.Lock()
         self._latest_frame: np.ndarray = _make_standby_frame()
         self._last_frame_ts: float = 0.0
