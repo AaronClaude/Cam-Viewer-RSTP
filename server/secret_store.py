@@ -20,53 +20,24 @@ if sys.platform == "win32":
     _crypt32 = ctypes.windll.crypt32
     _kernel32 = ctypes.windll.kernel32
 
-    _kernel32.LocalFree.argtypes = [wintypes.HLOCAL]
-    _kernel32.LocalFree.restype = wintypes.HLOCAL
-
-    _crypt32.CryptProtectData.argtypes = [
-        ctypes.POINTER(_DATA_BLOB),
-        wintypes.LPCWSTR,
-        ctypes.POINTER(_DATA_BLOB),
-        ctypes.c_void_p,
-        ctypes.c_void_p,
-        wintypes.DWORD,
-        ctypes.POINTER(_DATA_BLOB),
-    ]
-    _crypt32.CryptProtectData.restype = wintypes.BOOL
-
-    _crypt32.CryptUnprotectData.argtypes = [
-        ctypes.POINTER(_DATA_BLOB),
-        ctypes.POINTER(wintypes.LPWSTR),
-        ctypes.POINTER(_DATA_BLOB),
-        ctypes.c_void_p,
-        ctypes.c_void_p,
-        wintypes.DWORD,
-        ctypes.POINTER(_DATA_BLOB),
-    ]
-    _crypt32.CryptUnprotectData.restype = wintypes.BOOL
+    def _blob(data: bytes) -> _DATA_BLOB:
+        buf = ctypes.create_string_buffer(data, len(data))
+        return _DATA_BLOB(len(data), ctypes.cast(buf, ctypes.POINTER(ctypes.c_char)))
 
     def _take(blob: _DATA_BLOB) -> bytes:
-        if not blob.pbData:
-            return b""
         try:
             return ctypes.string_at(blob.pbData, blob.cbData)
         finally:
             _kernel32.LocalFree(blob.pbData)
 
     def _protect(data: bytes) -> bytes:
-        # Keep buf in the local scope so memory is guaranteed alive during the Win32 call
-        buf = ctypes.create_string_buffer(data, len(data))
-        src = _DATA_BLOB(len(data), ctypes.cast(buf, ctypes.POINTER(ctypes.c_char)))
-        out = _DATA_BLOB()
+        src, out = _blob(data), _DATA_BLOB()
         if not _crypt32.CryptProtectData(ctypes.byref(src), "CamViewer", None, None, None, 0, ctypes.byref(out)):
             raise OSError("CryptProtectData failed")
         return _take(out)
 
     def _unprotect(data: bytes) -> bytes:
-        # Keep buf in the local scope so memory is guaranteed alive during the Win32 call
-        buf = ctypes.create_string_buffer(data, len(data))
-        src = _DATA_BLOB(len(data), ctypes.cast(buf, ctypes.POINTER(ctypes.c_char)))
-        out = _DATA_BLOB()
+        src, out = _blob(data), _DATA_BLOB()
         if not _crypt32.CryptUnprotectData(ctypes.byref(src), None, None, None, None, 0, ctypes.byref(out)):
             raise OSError("CryptUnprotectData failed")
         return _take(out)
