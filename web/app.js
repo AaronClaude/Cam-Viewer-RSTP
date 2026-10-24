@@ -357,6 +357,7 @@ function togglePtz(tile) {
 
 let ptzMoving = false;
 let ptzHoldTimer = null;
+let ptzActiveCam = null;
 
 function sendPtz(camId, action, direction, speed = 0.6) {
     if (!camId) return Promise.resolve();
@@ -366,34 +367,35 @@ function sendPtz(camId, action, direction, speed = 0.6) {
     }).catch(() => {});
 }
 
-function startPtzMove(btn) {
-    const pad = btn.closest('.ptz-pad');
-    if (!pad) return;
-    const camId = pad.dataset.cam;
-    const dir = btn.dataset.dir;
-    btn.classList.add('active');
-    pad.classList.add('moving');
+function startPtz(camId, dir, btn = null) {
+    if (!camId || !dir) return;
+    ptzActiveCam = camId;
     ptzMoving = true;
+    if (btn) btn.classList.add('active');
+    const pad = $('.ptz-pad');
+    if (pad) pad.classList.add('moving');
 
     sendPtz(camId, 'step', dir);
 
     clearTimeout(ptzHoldTimer);
     ptzHoldTimer = setTimeout(() => {
-        if (ptzMoving) {
+        if (ptzMoving && ptzActiveCam === camId) {
             sendPtz(camId, 'move', dir, 0.6);
         }
     }, 280);
 }
 
-function stopPtzMove(btn) {
+function stopPtzMove() {
     clearTimeout(ptzHoldTimer);
     if (!ptzMoving) return;
     ptzMoving = false;
-    const pad = btn?.closest('.ptz-pad') || $('.ptz-pad');
-    if (pad) {
-        pad.classList.remove('moving');
-        sendPtz(pad.dataset.cam, 'stop');
+    const camId = ptzActiveCam || $('.ptz-pad')?.dataset.cam || selected()?.id;
+    if (camId) {
+        sendPtz(camId, 'stop');
     }
+    ptzActiveCam = null;
+    const pad = $('.ptz-pad');
+    if (pad) pad.classList.remove('moving');
     $$('.ptz-btn.active').forEach(b => b.classList.remove('active'));
 }
 
@@ -402,18 +404,22 @@ document.addEventListener('pointerdown', e => {
     if (btn) {
         e.stopPropagation();
         e.preventDefault();
-        startPtzMove(btn);
+        try { btn.setPointerCapture(e.pointerId); } catch {}
+        const pad = btn.closest('.ptz-pad');
+        const camId = pad?.dataset.cam || selected()?.id;
+        const dir = btn.dataset.dir;
+        startPtz(camId, dir, btn);
     }
 });
 
 document.addEventListener('pointerup', e => {
     if (ptzMoving) {
         e.stopPropagation();
-        stopPtzMove(e.target.closest('.ptz-btn'));
+        stopPtzMove();
     }
 });
 
-document.addEventListener('pointercancel', e => {
+document.addEventListener('pointercancel', () => {
     if (ptzMoving) stopPtzMove();
 });
 
@@ -460,8 +466,15 @@ el.stage.addEventListener('dblclick', e => {
 });
 
 /* ================================================================ stage */
-function renderStage() {
+function clearStage() {
+    $$('cam-player', el.stage).forEach(p => {
+        try { p.destroy(); } catch {}
+    });
     el.stage.innerHTML = '';
+}
+
+function renderStage() {
+    clearStage();
     $$('#layoutSwitch button').forEach(b => b.classList.toggle('active', +b.dataset.layout === state.layout));
 
     if (!state.cameras.length) {
@@ -664,6 +677,9 @@ function setupDualMonitorSync() {
                     }
                 } else if (data.type === 'HEARTBEAT') {
                     setMonitorConnected(true);
+                    if (monitorChannel) {
+                        try { monitorChannel.postMessage({ type: 'HEARTBEAT_ACK' }); } catch {}
+                    }
                 } else if (data.type === 'MONITOR_CLOSING') {
                     setMonitorConnected(false);
                 }
@@ -777,7 +793,9 @@ $('#menuBtn').addEventListener('click', () => el.app.classList.toggle('menu-open
 const form = {
     modal: $('#camModal'), el: $('#camForm'), title: $('#camModalTitle'),
     paste: $('#f_paste'), name: $('#f_name'), group: $('#f_group'),
-    host: $('#f_host'), port: $('#f_port'), user: $('#f_user'), pass: $('#f_pass'),
+    host: $('#f_host'), port: $('#f_port'), onvif: $('#f_onvif'),
+    user: $('#f_user'), pass: $('#f_pass'),
+    clearPass: $('#f_clear_pass'), clearPwWrap: $('#clearPwWrap'),
     main: $('#f_main'), sub: $('#f_sub'), hint: $('#brandHint'),
     result: $('#testResult'), test: $('#testBtn'), save: $('#saveBtn'), del: $('#deleteBtn'),
     brand: 'tapo', editing: null,
@@ -791,9 +809,11 @@ function setBrand(brand, {fillPaths = true} = {}) {
     if (fillPaths && p) {
         form.main.value = p.main;
         form.sub.value = p.sub;
+        if (p.onvif_port) form.onvif.value = p.onvif_port;
     }
     form.main.placeholder = p?.main || 'path/to/stream';
     form.sub.placeholder = p?.sub || '(optional)';
+    if (p?.onvif_port) form.onvif.placeholder = p.onvif_port;
     if (brand === 'custom') $('#advanced').open = true;
 }
 
@@ -804,6 +824,7 @@ function openModal(cam = null) {
     form.title.textContent = cam ? `Edit ${cam.name}` : 'Add camera';
     form.save.textContent = cam ? 'Save changes' : 'Save camera';
     form.del.hidden = !cam;
+    form.pass.disabled = false;
     $('#advanced').open = false;
     $('#groupList').innerHTML = [...new Set(state.cameras.map(c => c.group).filter(Boolean))]
         .map(g => `<option value="${esc(g)}">`).join('');
@@ -812,14 +833,21 @@ function openModal(cam = null) {
         form.name.value = cam.name;
         form.group.value = cam.group;
         form.host.value = cam.host;
-        form.port.value = cam.port;
+        form.port.value = cam.port || 554;
+        form.onvif.value = cam.onvif_port || 2020;
         form.user.value = cam.username;
         form.pass.placeholder = cam.has_password ? 'Saved — leave blank to keep' : '••••••••';
+        form.clearPwWrap.hidden = !cam.has_password;
+        form.clearPass.checked = false;
         setBrand(cam.brand, {fillPaths: false});
         form.main.value = cam.main_path;
         form.sub.value = cam.sub_path;
     } else {
         form.pass.placeholder = '••••••••';
+        form.clearPwWrap.hidden = true;
+        form.clearPass.checked = false;
+        form.port.value = 554;
+        form.onvif.value = 2020;
         setBrand('tapo');
     }
     form.modal.hidden = false;
@@ -842,6 +870,17 @@ $('#brandChips').addEventListener('click', e => {
 
 $('#pwToggle').addEventListener('click', () => {
     form.pass.type = form.pass.type === 'password' ? 'text' : 'password';
+});
+
+form.clearPass?.addEventListener('change', () => {
+    if (form.clearPass.checked) {
+        form.pass.value = '';
+        form.pass.placeholder = '(Password will be removed)';
+        form.pass.disabled = true;
+    } else {
+        form.pass.placeholder = form.editing?.has_password ? 'Saved — leave blank to keep' : '••••••••';
+        form.pass.disabled = false;
+    }
 });
 
 // Auto-fill host if user enters an IP address in the name field
@@ -891,8 +930,10 @@ function formBody() {
         brand: form.brand,
         host: ensureHost(),
         port: +form.port.value || 554,
+        onvif_port: +form.onvif.value || 2020,
         username: form.user.value.trim(),
         password: form.pass.value,
+        clear_password: !!form.clearPass?.checked,
         main_path: form.main.value.trim(),
         sub_path: form.sub.value.trim(),
     };
@@ -993,37 +1034,34 @@ document.addEventListener('keydown', e => {
     switch (e.key.toLowerCase()) {
         case 'arrowup': {
             const pad = $('.ptz-pad');
-            const target = pad ? pad.closest('.tile') : (tile || $('.tile'));
-            if (target) {
-                const btn = pad && $('.ptz-btn.up', pad);
-                if (btn) btn.classList.add('active');
-                pad?.classList.add('moving');
-                ptzMoving = true;
-                sendPtz(target.dataset.id, 'step', 'up');
+            if (pad) {
+                if (e.repeat) return;
+                const target = pad.closest('.tile') || tile || $('.tile');
+                const camId = target?.dataset?.id || selected()?.id;
+                const btn = $('.ptz-btn.up', pad);
+                startPtz(camId, 'up', btn);
             }
             break;
         }
         case 'arrowdown': {
             const pad = $('.ptz-pad');
-            const target = pad ? pad.closest('.tile') : (tile || $('.tile'));
-            if (target) {
-                const btn = pad && $('.ptz-btn.down', pad);
-                if (btn) btn.classList.add('active');
-                pad?.classList.add('moving');
-                ptzMoving = true;
-                sendPtz(target.dataset.id, 'step', 'down');
+            if (pad) {
+                if (e.repeat) return;
+                const target = pad.closest('.tile') || tile || $('.tile');
+                const camId = target?.dataset?.id || selected()?.id;
+                const btn = $('.ptz-btn.down', pad);
+                startPtz(camId, 'down', btn);
             }
             break;
         }
         case 'arrowright': {
             const pad = $('.ptz-pad');
             if (pad) {
-                const target = pad.closest('.tile');
+                if (e.repeat) return;
+                const target = pad.closest('.tile') || tile || $('.tile');
+                const camId = target?.dataset?.id || selected()?.id;
                 const btn = $('.ptz-btn.right', pad);
-                if (btn) btn.classList.add('active');
-                pad.classList.add('moving');
-                ptzMoving = true;
-                sendPtz(target.dataset.id, 'step', 'right');
+                startPtz(camId, 'right', btn);
             } else {
                 step(1);
             }
@@ -1032,12 +1070,11 @@ document.addEventListener('keydown', e => {
         case 'arrowleft': {
             const pad = $('.ptz-pad');
             if (pad) {
-                const target = pad.closest('.tile');
+                if (e.repeat) return;
+                const target = pad.closest('.tile') || tile || $('.tile');
+                const camId = target?.dataset?.id || selected()?.id;
                 const btn = $('.ptz-btn.left', pad);
-                if (btn) btn.classList.add('active');
-                pad.classList.add('moving');
-                ptzMoving = true;
-                sendPtz(target.dataset.id, 'step', 'left');
+                startPtz(camId, 'left', btn);
             } else {
                 step(-1);
             }
@@ -1054,17 +1091,14 @@ document.addEventListener('keydown', e => {
         case 'a':
         case 's':
         case 'd': {
+            if (e.repeat) return;
+            const dirMap = { w: 'up', s: 'down', a: 'left', d: 'right' };
+            const dir = dirMap[e.key.toLowerCase()];
             const pad = $('.ptz-pad');
             const target = pad ? pad.closest('.tile') : (tile || $('.tile'));
-            if (target) {
-                const dirMap = { w: 'up', s: 'down', a: 'left', d: 'right' };
-                const dir = dirMap[e.key.toLowerCase()];
-                const btn = pad && $(`.ptz-btn.${dir}`, pad);
-                if (btn) btn.classList.add('active');
-                pad?.classList.add('moving');
-                ptzMoving = true;
-                sendPtz(target.dataset.id, 'step', dir);
-            }
+            const camId = target?.dataset?.id || selected()?.id;
+            const btn = pad && $(`.ptz-btn.${dir}`, pad);
+            startPtz(camId, dir, btn);
             break;
         }
         case 't': toggleTour(); break;
@@ -1082,8 +1116,10 @@ document.addEventListener('keydown', e => {
 });
 
 document.addEventListener('keyup', e => {
-    if (['w', 'a', 's', 'd', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright'].includes(e.key.toLowerCase()) && ptzMoving) {
-        stopPtzMove();
+    if (['w', 'a', 's', 'd', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright'].includes(e.key.toLowerCase())) {
+        if (ptzMoving) {
+            stopPtzMove();
+        }
     }
 });
 
@@ -1149,4 +1185,13 @@ async function poll() {
     if (location.hash.includes('add')) setTimeout(openModal, 100);
     if (location.hash.includes('ptz')) setTimeout(() => $('[data-act="ptz"]')?.click(), 400);
     setInterval(poll, 5000);
+
+    window.addEventListener('beforeunload', () => {
+        if (monitorChannel) {
+            try { monitorChannel.postMessage({ type: 'MAIN_CLOSING' }); } catch {}
+        }
+        $$('cam-player').forEach(p => {
+            try { p.destroy(); } catch {}
+        });
+    });
 })();

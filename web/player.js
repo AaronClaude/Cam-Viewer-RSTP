@@ -51,7 +51,9 @@ class CamPlayer extends VideoRTC {
         // Ensure newly decoded frames are continuously presented to DirectX/OBS/vMix
         if ('requestVideoFrameCallback' in this.video) {
             const onFrame = () => {
-                if (this.video) this.video.requestVideoFrameCallback(onFrame);
+                if (!this._destroyed && this.video) {
+                    this.video.requestVideoFrameCallback(onFrame);
+                }
             };
             this.video.requestVideoFrameCallback(onFrame);
         }
@@ -121,17 +123,29 @@ class CamPlayer extends VideoRTC {
 
     /** Stop streaming immediately and remove from the page. */
     destroy() {
+        if (this._destroyed) return;
+        this._destroyed = true;
         clearInterval(this._thumbTimer);
+        this._thumbTimer = null;
         if (this.reconnectTID) clearTimeout(this.reconnectTID);
         this.reconnectTID = 0;
-        if (this.video) this.ondisconnect();
-        this.remove();
+        if (this.disconnectTID) clearTimeout(this.disconnectTID);
+        this.disconnectTID = 0;
+        if (this.video) {
+            try { this.video.pause(); } catch {}
+            this.ondisconnect();
+            this.video.src = '';
+            this.video.srcObject = null;
+            try { this.video.load(); } catch {}
+        }
+        try { this.remove(); } catch {}
     }
 
     disconnectedCallback() {
-        if (this.background) return;
+        if (this.background || this._destroyed) return;
         clearInterval(this._thumbTimer);
-        super.disconnectedCallback();
+        this._thumbTimer = null;
+        this.destroy();
     }
 
     _emit(state, message = '') {

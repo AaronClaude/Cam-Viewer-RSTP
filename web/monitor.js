@@ -17,6 +17,7 @@ const state = {
     cameras: [],
     currentCam: null,
     quality: 'hd',
+    qualityOverridden: false,
     aspect: 'contain', // contain (FIT) | cover (FILL) | fill (STRETCH)
     muted: true,
     cleanMode: false,
@@ -43,6 +44,7 @@ const el = {
     resBadge: $('#resBadge'),
     transBadge: $('#transBadge'),
     syncStatus: $('#syncStatus'),
+    syncLabel: $('#syncLabel'),
     camSelect: $('#camSelect'),
     prevCamBtn: $('#prevCamBtn'),
     nextCamBtn: $('#nextCamBtn'),
@@ -104,7 +106,8 @@ function loadCamera(cam, quality = state.quality, { force = false } = {}) {
         return;
     }
 
-    if (!force && stream === state.currentStream && el.player && el.player.state === 'playing') {
+    // Do NOT destroy and recreate player if the stream is already active and assigned to this player
+    if (!force && stream === state.currentStream && el.player) {
         return;
     }
 
@@ -140,7 +143,9 @@ function loadCamera(cam, quality = state.quality, { force = false } = {}) {
 }
 
 function onPlayerState({ state: s, message, transport, resolution }) {
+    const isReady = el.player?.classList.contains('ready');
     if (s === 'playing') {
+        el.player?.classList.add('ready');
         el.stateOverlay.hidden = true;
         el.liveBadge.hidden = false;
         el.resBadge.textContent = resolution || '--';
@@ -149,9 +154,16 @@ function onPlayerState({ state: s, message, transport, resolution }) {
             el.player.video.muted = state.muted;
             el.player.video.style.objectFit = state.aspect;
         }
-    } else if (s === 'buffering' || s === 'loading') {
-        el.liveBadge.hidden = true;
-        showState('loading', `Connecting to ${state.currentCam?.name || 'Camera'}…`, 'Buffering media stream…');
+    } else if (s === 'buffering') {
+        if (!isReady) {
+            el.liveBadge.hidden = true;
+            showState('loading', `Connecting to ${state.currentCam?.name || 'Camera'}…`, 'Buffering media stream…');
+        }
+    } else if (s === 'loading') {
+        if (!isReady) {
+            el.liveBadge.hidden = true;
+            showState('loading', `Connecting to ${state.currentCam?.name || 'Camera'}…`, 'Buffering media stream…');
+        }
     } else if (s === 'reconnecting') {
         el.liveBadge.hidden = true;
         showState('loading', 'Reconnecting to stream…', 'Stream lost, attempting reconnect');
@@ -184,13 +196,32 @@ function updateHeaderUI() {
     el.qualityLabel.textContent = state.quality.toUpperCase();
 }
 
+let lastCamListKey = '';
+
 function updateSelectorUI() {
     if (!state.cameras.length && state.currentCam) {
         state.cameras = [state.currentCam];
     }
-    el.camSelect.innerHTML = state.cameras.map(c =>
-        `<option value="${esc(c.id)}" ${state.currentCam && state.currentCam.id === c.id ? 'selected' : ''}>${esc(c.name)}</option>`
-    ).join('');
+
+    // Fingerprint camera list structure (count, IDs, names)
+    const listKey = state.cameras.map(c => `${c.id}:${c.name}`).join('|');
+
+    // Only rebuild DOM options if the camera list actually changed
+    if (listKey !== lastCamListKey) {
+        if (document.activeElement !== el.camSelect) {
+            lastCamListKey = listKey;
+            el.camSelect.innerHTML = state.cameras.map(c =>
+                `<option value="${esc(c.id)}">${esc(c.name)}</option>`
+            ).join('');
+        }
+    }
+
+    // Keep selected camera value in sync without destroying options or interrupting user interaction
+    if (state.currentCam && document.activeElement !== el.camSelect) {
+        if (el.camSelect.value !== state.currentCam.id) {
+            el.camSelect.value = state.currentCam.id;
+        }
+    }
 }
 
 /* ================================================================ Controls */
@@ -199,6 +230,7 @@ function toggleAspect() {
     const labels = { contain: 'FIT', cover: 'FILL', fill: 'STRETCH' };
     const nextIdx = (modes.indexOf(state.aspect) + 1) % modes.length;
     state.aspect = modes[nextIdx];
+    localStorage.setItem('cv_monitor_aspect', state.aspect);
     el.aspectLabel.textContent = labels[state.aspect];
     if (el.player?.video) {
         el.player.video.style.objectFit = state.aspect;
@@ -214,11 +246,13 @@ function toggleQuality() {
         showOsd(`${state.currentCam.name} (Only ${state.quality.toUpperCase()} available)`, state.quality);
         return;
     }
+    state.qualityOverridden = true;
     loadCamera(state.currentCam, nextQuality, { force: true });
 }
 
 function toggleMute() {
     state.muted = !state.muted;
+    localStorage.setItem('cv_monitor_muted', state.muted);
     if (el.player?.video) {
         el.player.video.muted = state.muted;
         if (!state.muted) el.player.video.play().catch(() => {});
@@ -363,8 +397,32 @@ function setupBackgroundKeepAlive() {
     });
 }
 
+let syncTimer = null;
+
+function setSyncStatus(synced) {
+    clearTimeout(syncTimer);
+    if (!el.syncStatus) return;
+
+    if (synced) {
+        el.syncStatus.classList.remove('disconnected');
+        if (el.syncLabel) el.syncLabel.textContent = 'Synced';
+        el.syncStatus.title = 'Synchronized with CamViewer main window';
+
+        // Revert to Standalone if no heartbeat / sync message is received for > 4.5s
+        syncTimer = setTimeout(() => {
+            setSyncStatus(false);
+        }, 4500);
+    } else {
+        el.syncStatus.classList.add('disconnected');
+        if (el.syncLabel) el.syncLabel.textContent = 'Standalone';
+        el.syncStatus.title = 'Main window disconnected or running standalone (OBS source)';
+    }
+}
+
 /* ================================================================ Sync with Main */
 function setupSync() {
+    setSyncStatus(false);
+
     if ('BroadcastChannel' in window) {
         try {
             channel = new BroadcastChannel('camviewer_dual_monitor');
@@ -402,6 +460,9 @@ function setupSync() {
         if (channel) {
             try { channel.postMessage({ type: 'MONITOR_CLOSING' }); } catch {}
         }
+        if (el.player) {
+            try { el.player.destroy(); } catch {}
+        }
     });
 }
 
@@ -422,12 +483,35 @@ function sendHeartbeat() {
 
 function handleSyncMessage(data) {
     if (!data) return;
+    if (data.type === 'MAIN_CLOSING') {
+        setSyncStatus(false);
+        return;
+    }
+    if (data.type === 'HEARTBEAT_ACK') {
+        setSyncStatus(true);
+        return;
+    }
     if (data.type === 'ACTIVE_STATE') {
+        setSyncStatus(true);
         if (data.allCameras && Array.isArray(data.allCameras)) {
             state.cameras = data.allCameras;
+            updateSelectorUI();
         }
         if (data.camera) {
-            loadCamera(data.camera, data.quality || state.quality);
+            const isDifferentCam = !state.currentCam || state.currentCam.id !== data.camera.id;
+            const targetQuality = state.qualityOverridden ? state.quality : (data.quality || state.quality);
+
+            if (isDifferentCam) {
+                loadCamera(data.camera, targetQuality);
+            } else {
+                // Same camera: update metadata without reloading stream
+                state.currentCam = data.camera;
+                updateHeaderUI();
+                // If main window quality changed and monitor quality was not explicitly overridden locally, follow main:
+                if (!state.qualityOverridden && data.quality && data.quality !== state.quality) {
+                    loadCamera(data.camera, data.quality);
+                }
+            }
         }
     }
 }
@@ -515,7 +599,31 @@ document.addEventListener('keydown', e => {
     }
     if (params.get('quality')) {
         state.quality = params.get('quality');
+        state.qualityOverridden = true;
     }
+
+    const validAspects = ['contain', 'cover', 'fill'];
+    const aspectParam = params.get('aspect');
+    if (aspectParam && validAspects.includes(aspectParam)) {
+        state.aspect = aspectParam;
+    } else {
+        const savedAspect = localStorage.getItem('cv_monitor_aspect');
+        if (savedAspect && validAspects.includes(savedAspect)) {
+            state.aspect = savedAspect;
+        }
+    }
+    const aspectLabels = { contain: 'FIT', cover: 'FILL', fill: 'STRETCH' };
+    if (el.aspectLabel) el.aspectLabel.textContent = aspectLabels[state.aspect] || 'FIT';
+
+    if (params.get('audio') === '1' || params.get('muted') === '0') {
+        state.muted = false;
+    } else if (params.get('muted') === '1') {
+        state.muted = true;
+    } else {
+        const savedMuted = localStorage.getItem('cv_monitor_muted');
+        if (savedMuted !== null) state.muted = savedMuted === 'true';
+    }
+    if (el.audioBtn) el.audioBtn.innerHTML = state.muted ? ICON.mute : ICON.sound;
 
     setupSync();
 

@@ -95,7 +95,7 @@ async def probe(host: str, port: int, path: str, username: str = "", password: s
             status, headers, body = await _request(reader, writer, "DESCRIBE", uri, 1)
             if status == 401 and (username or password):
                 challenges = headers.get("www-authenticate", [])
-                digest = next((c for c in challenges if c.lower().startswith("digest")), None)
+                digest = next((c for c in challenges if "digest" in c.lower()), None)
                 if digest:
                     auth = _digest_header(_parse_auth_params(digest), "DESCRIBE", uri, username, password)
                 else:
