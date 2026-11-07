@@ -3,9 +3,12 @@
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>CamViewer</title>
+    <title>CamViewer v1.2</title>
     <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'><circle cx='12' cy='12' r='10' fill='%2322d3ee'/><circle cx='12' cy='12' r='4' fill='%230b0f17'/></svg>">
-    <link rel="stylesheet" href="styles.css">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Anton&family=Archivo+Black&family=Barlow+Condensed:wght@600;700;800&family=Barlow:wght@400;600;700&family=Bebas+Neue&family=Fira+Sans:wght@400;600;700&family=Inter:wght@400;600;700;800&family=JetBrains+Mono:wght@400;700&family=Montserrat:ital,wght@0,400;0,600;0,700;0,800;1,400;1,700&family=Open+Sans:wght@400;600;700&family=Oswald:wght@500;600;700&family=Outfit:wght@400;600;700&family=Playfair+Display:ital,wght@0,600;0,700;1,600&family=Poppins:wght@400;600;700&family=Roboto+Condensed:wght@400;700&family=Roboto+Mono:wght@400;700&family=Roboto:wght@400;500;700&family=Teko:wght@600;700&family=Titillium+Web:wght@600;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="styles.css?v=1.2">
 </head>
 <body>
 <div class="app" id="app">
@@ -60,6 +63,9 @@
                 <button class="icon-btn" id="dualMonitorBtn" title="Dual Monitor: Output window for OBS / vMix / 2nd screen (O)">
                     <svg viewBox="0 0 24 24"><rect x="2" y="5" width="9" height="8" rx="1.5"/><path d="M4 17h5M6.5 13v4"/><rect x="13" y="5" width="9" height="8" rx="1.5"/><path d="M15 17h5M17.5 13v4"/></svg>
                 </button>
+                <a class="icon-btn" id="overlayStudioNavBtn" href="/overlay-editor" title="Overlay Studio &amp; Title Editor" style="text-decoration: none;">
+                    <svg viewBox="0 0 24 24"><path d="m12 2 10 5-10 5L2 7l10-5z"/><path d="m2 17 10 5 10-5"/><path d="m2 12 10 5 10-5"/></svg>
+                </a>
                 <button class="icon-btn" id="helpBtn" title="Keyboard shortcuts (?)">
                     <svg viewBox="0 0 24 24"><rect x="2" y="6" width="20" height="12" rx="2"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 14h10"/></svg>
                 </button>
@@ -120,8 +126,12 @@
                         <datalist id="groupList"></datalist>
                     </label>
                     <label class="field port">
-                        <span>Port</span>
+                        <span>RTSP Port</span>
                         <input id="f_port" type="number" min="1" max="65535" value="554">
+                    </label>
+                    <label class="field port">
+                        <span>ONVIF Port</span>
+                        <input id="f_onvif_port" type="number" min="1" max="65535" value="2020" placeholder="2020">
                     </label>
                 </div>
 
@@ -160,6 +170,10 @@
 
         <footer class="modal-foot">
             <button type="button" class="btn btn-danger-ghost" id="deleteBtn" hidden>Delete</button>
+            <button type="button" class="btn btn-ghost" id="camModalOverlayBtn" hidden>
+                <svg viewBox="0 0 24 24"><path d="m12 2 10 5-10 5L2 7l10-5z"/><path d="m2 17 10 5 10-5"/><path d="m2 12 10 5 10-5"/></svg>
+                Overlay
+            </button>
             <span class="spacer"></span>
             <button type="button" class="btn btn-ghost" id="testBtn">
                 <svg viewBox="0 0 24 24"><path d="M5 12.55a11 11 0 0 1 14 0M1.4 9a16 16 0 0 1 21.2 0M8.5 16.1a6 6 0 0 1 7 0M12 20h.01"/></svg>
@@ -168,6 +182,114 @@
             <button type="submit" class="btn btn-primary" id="saveBtn">Save camera</button>
         </footer>
     </form>
+</div>
+
+<!-- ============ Overlay settings modal ============ -->
+<div class="modal-backdrop" id="overlayModal" hidden>
+    <div class="modal modal-lg" id="overlayModalBox">
+        <header class="modal-head">
+            <div class="modal-title-wrap">
+                <h2 id="overlayModalTitle">Camera Overlay</h2>
+                <span class="badge" id="overlayCamBadge"></span>
+            </div>
+            <button type="button" class="icon-btn" data-close title="Close">
+                <svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg>
+            </button>
+        </header>
+
+        <div class="modal-body overlay-modal-body">
+            <!-- Active Overlay Section -->
+            <div id="overlayActiveSection" hidden>
+                <div class="overlay-status-bar">
+                    <div class="overlay-meta-info">
+                        <span class="overlay-badge" id="overlayTypeBadge">GTZIP</span>
+                        <span class="overlay-filename" id="overlayFilename">Title.gtzip</span>
+                    </div>
+                    <div class="overlay-toggle-wrap">
+                        <label class="switch-label">
+                            <input type="checkbox" id="overlayEnableToggle" checked>
+                            <span class="switch-slider"></span>
+                            <span class="switch-text">Overlay Visible</span>
+                        </label>
+                    </div>
+                </div>
+
+                <!-- Live Preview Screen -->
+                <div class="overlay-preview-container">
+                    <div class="preview-stage" id="overlayPreviewStage">
+                        <div class="preview-loading" id="previewLoading" hidden>
+                            <div class="spinner"></div>
+                        </div>
+                        <img id="overlayPreviewImg" alt="Overlay preview">
+                    </div>
+                    <div class="preview-hint">Live preview (16:9 canvas)</div>
+                </div>
+
+                <!-- Editable Text Elements (if GTZIP has text blocks) -->
+                <div class="overlay-section" id="overlayTextSection" hidden>
+                    <div class="section-header">
+                        <h3>Editable Title Texts</h3>
+                        <span class="section-sub">Edit any title text below. Updates preview in real time:</span>
+                    </div>
+                    <div class="text-fields-grid" id="overlayTextFields"></div>
+                </div>
+
+                <!-- Opacity Slider -->
+                <div class="overlay-section">
+                    <div class="row items-center">
+                        <label class="field grow">
+                            <span class="field-title-row">
+                                <span>Overlay Opacity</span>
+                                <strong id="overlayOpacityVal">100%</strong>
+                            </span>
+                            <input type="range" id="overlayOpacityInput" min="10" max="100" value="100" step="5">
+                        </label>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Upload / Preset Section -->
+            <div class="overlay-picker-section" id="overlayPickerSection">
+                <div class="picker-tabs">
+                    <button type="button" class="tab-btn active" id="tabUploadBtn">Upload File (.gtzip / image)</button>
+                    <button type="button" class="tab-btn" id="tabPresetsBtn">vMix Title Library (<span id="presetCount">0</span>)</button>
+                </div>
+
+                <!-- Upload Tab Content -->
+                <div class="tab-content" id="tabUploadContent">
+                    <div class="drop-zone" id="overlayDropZone">
+                        <svg class="drop-icon" viewBox="0 0 24 24"><path d="m12 2 10 5-10 5L2 7l10-5z"/><path d="m2 17 10 5 10-5"/><path d="m2 12 10 5 10-5"/></svg>
+                        <div class="drop-title">Drag & drop your overlay file here</div>
+                        <div class="drop-sub">Supports <b>.gtzip</b> (vMix GT titles with editable text), PNG, JPG, SVG, WebP, GIF</div>
+                        <button type="button" class="btn btn-ghost" id="browseFileBtn">Browse file…</button>
+                        <input type="file" id="overlayFileInput" accept=".gtzip,.png,.jpg,.jpeg,.svg,.webp,.gif" hidden>
+                    </div>
+                </div>
+
+                <!-- Presets Tab Content -->
+                <div class="tab-content" id="tabPresetsContent" hidden>
+                    <div class="presets-toolbar">
+                        <input type="search" id="presetSearchInput" placeholder="Filter titles (e.g. Scoreboard, Lower Third, Blue)...">
+                        <div class="chips" id="presetCategoryChips"></div>
+                    </div>
+                    <div class="presets-grid" id="presetsGrid">
+                        <div class="presets-empty">Loading vMix titles…</div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <footer class="modal-foot">
+            <button type="button" class="btn btn-danger-ghost" id="removeOverlayBtn" hidden>Remove overlay</button>
+            <button type="button" class="btn btn-ghost" id="changeOverlayBtn" hidden>Change overlay file</button>
+            <a href="/overlay-editor" id="openOverlayStudioBtn" class="btn btn-ghost" style="text-decoration: none;" title="Open full studio editor with fonts, colors, and canvas dragging">
+                Open Studio Editor ↗
+            </a>
+            <span class="spacer"></span>
+            <button type="button" class="btn btn-ghost" data-close>Cancel</button>
+            <button type="button" class="btn btn-primary" id="saveOverlayBtn">Save Overlay</button>
+        </footer>
+    </div>
 </div>
 
 <!-- ============ Shortcuts modal ============ -->
@@ -189,6 +311,7 @@
             <div><kbd>H</kbd><span>Toggle HD / SD</span></div>
             <div><kbd>O</kbd><span>Dual Monitor (Output window)</span></div>
             <div><kbd>P</kbd><span>Camera controls (PTZ)</span></div>
+            <div><kbd>L</kbd><span>Camera overlay settings</span></div>
             <div><kbd>W</kbd> <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd><span>Pan / Tilt camera</span></div>
             <div><kbd>T</kbd><span>Tour mode</span></div>
             <div><kbd>N</kbd><span>Add camera</span></div>
@@ -199,7 +322,7 @@
 
 <div class="toasts" id="toasts"></div>
 
-<script type="module" src="app.js"></script>
+<script type="module" src="app.js?v=1.2"></script>
 </body>
 </html>
 

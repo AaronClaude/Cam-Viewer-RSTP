@@ -54,10 +54,18 @@ async def _request(reader, writer, method, uri, cseq, extra_headers=None):
     writer.write(("\r\n".join(lines) + "\r\n\r\n").encode())
     await writer.drain()
 
-    status_line = (await reader.readline()).decode(errors="replace").strip()
+    status_line = ""
+    while not status_line:
+        line = await reader.readline()
+        if not line:
+            raise ValueError("Connection closed before RTSP response.")
+        status_line = line.decode(errors="replace").strip()
     if not status_line.startswith("RTSP/"):
         raise ValueError(f"Not an RTSP response: {status_line[:60]!r}")
-    status = int(status_line.split(" ", 2)[1])
+    parts = status_line.split(" ", 2)
+    if len(parts) < 2 or not parts[1].isdigit():
+        raise ValueError(f"Malformed RTSP status line: {status_line[:60]!r}")
+    status = int(parts[1])
 
     headers: dict[str, list[str]] = {}
     while True:
@@ -69,8 +77,13 @@ async def _request(reader, writer, method, uri, cseq, extra_headers=None):
             headers.setdefault(k.strip().lower(), []).append(v.strip())
 
     body = b""
-    length = int(headers.get("content-length", ["0"])[0] or 0)
-    if length:
+    try:
+        length = int(headers.get("content-length", ["0"])[0] or 0)
+    except ValueError:
+        length = 0
+    if length > 1024 * 1024:
+        raise ValueError(f"Content-Length too large ({length} bytes)")
+    if length > 0:
         body = await reader.readexactly(length)
     return status, headers, body.decode(errors="replace")
 
@@ -87,7 +100,8 @@ def _codecs_from_sdp(sdp: str) -> list[str]:
 async def probe(host: str, port: int, path: str, username: str = "", password: str = "",
                 timeout: float = 5.0) -> dict:
     """Returns {status: online|auth|notfound|offline|error, message, codecs}."""
-    uri = f"rtsp://{host}:{port}/{path.lstrip('/')}"
+    h = f"[{host}]" if ":" in host and not host.startswith("[") else host
+    uri = f"rtsp://{h}:{port}/{path.lstrip('/')}"
     try:
         reader, writer = await asyncio.wait_for(asyncio.open_connection(host, port), timeout)
     except asyncio.TimeoutError:
@@ -100,7 +114,7 @@ async def probe(host: str, port: int, path: str, username: str = "", password: s
             status, headers, body = await _request(reader, writer, "DESCRIBE", uri, 1)
             if status == 401 and (username or password):
                 challenges = headers.get("www-authenticate", [])
-                digest = next((c for c in challenges if c.lower().startswith("digest")), None)
+                digest = next((c for c in challenges if "digest" in c.lower()), None)
                 if digest:
                     auth = _digest_header(_parse_auth_params(digest), "DESCRIBE", uri, username, password)
                 else:
@@ -150,4 +164,5 @@ def build_url(host: str, port: int, path: str, username: str, password: str) -> 
     cred = ""
     if username or password:
         cred = f"{quote(username, safe='')}:{quote(password, safe='')}@"
-    return f"rtsp://{cred}{host}:{port}/{path.lstrip('/')}"
+    h = f"[{host}]" if ":" in host and not host.startswith("[") else host
+    return f"rtsp://{cred}{h}:{port}/{path.lstrip('/')}"

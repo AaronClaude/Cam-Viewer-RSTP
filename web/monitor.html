@@ -13,7 +13,9 @@
 
     <!-- Video container (fills window) -->
     <div class="video-stage" id="videoStage">
-        <cam-player background fit="contain" id="camPlayer"></cam-player>
+        <div class="cam-graphic-overlay monitor-overlay" id="monitorGraphicOverlay" hidden>
+            <img id="monitorOverlayImg" alt="Camera Overlay">
+        </div>
     </div>
 
     <!-- Offline / Error / Reconnecting state -->
@@ -95,6 +97,11 @@
 
             <button class="ctrl" id="audioBtn" title="Audio: Mute / Unmute (M)">
                 <svg id="audioIcon" viewBox="0 0 24 24"><path d="M11 5 6 9H2v6h4l5 4z"/><path d="m23 9-6 6M17 9l6 6"/></svg>
+            </button>
+
+            <button class="ctrl" id="overlayBtn" title="Toggle Camera Overlay (L)">
+                <svg viewBox="0 0 24 24"><path d="m12 2 10 5-10 5L2 7l10-5z"/><path d="m2 17 10 5 10-5"/><path d="m2 12 10 5 10-5"/></svg>
+                <span id="overlayLabel">OVERLAY</span>
             </button>
 
             <button class="ctrl" id="vcamBtn" title="Virtual Camera: Output as Camera in Zoom / Teams / Meet (V)">

@@ -4,12 +4,12 @@ A simple, modern web viewer for RTSP/IP CCTV cameras (Tapo, Hikvision, Dahua, Re
 
 ## Quick Start (Standalone Executable)
 
-Simply double-click **[`CamViewer_v.1.1.exe`](file:///c:/Users/MCGI%20CAINTA/Documents/GitHub/Cam-Viewer-RSTP/CamViewer_v.1.1.exe)**!
+Simply double-click **[`CamViewer_v.1.2.exe`](file:///c:/Users/MCGI%20CAINTA/Documents/GitHub/Cam-Viewer-RSTP/CamViewer_v.1.2.exe)**!
 - It will start the background video relay.
 - It automatically opens your default web browser to <http://localhost:8080>.
 - To exit, close the console window or press `Ctrl + C`.
 
-*(Optional)* You can also create a desktop shortcut to `CamViewer_v.1.1.exe` for one-click access.
+*(Optional)* You can also create a desktop shortcut to `CamViewer_v.1.2.exe` for one-click access.
 
 ## Run from Source (Developers)
 
@@ -37,6 +37,11 @@ Tapo app → camera → ⚙ → Advanced Settings → Camera Account.
 `stream1` = HD and `stream2` = SD (used in grid view).
 
 ## Features
+- **Camera Image & GTZIP Title Overlays:** Click the overlay button on any camera or press **`L`** to attach a graphics overlay to that specific camera.
+  - **Full vMix GTZIP Support:** Upload `.gtzip` title templates or select from 160+ built-in vMix GT titles (Scoreboards, Lower Thirds, Titles, Banners).
+  - **Dynamic Text Editing:** Automatically parses all text elements (`TextBlock`) in the GTZIP and provides real-time live editing of titles, names, scores, and headlines with live preview.
+  - **Standard Image Formats:** Also supports PNG, JPG, SVG, WebP, and GIF overlays with opacity control.
+  - **Broadcast Integration:** Overlays render automatically in Single View, Grid View, Dual Monitor OBS/vMix Output window, Zoom/Teams Virtual Camera feeds, and downloaded snapshots.
 - **Dual Monitor / Output Window (OBS & vMix):** Click the dual-monitor button or press **`O`** to pop out a clean, dedicated output window (like Zoom Dual Monitors) that shows only the current camera from the main window.
   - **OBS Studio & vMix Ready:** Perfectly sized and titled (`CamViewer — Dual Monitor Output`) for seamless Window Capture or direct OBS Browser Source (`http://localhost:8080/monitor`).
   - **Live Synchronization:** Automatically tracks whatever camera is active on the main screen (including manual switching, tour mode cycles, and keys `1`–`9`).

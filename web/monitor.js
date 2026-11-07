@@ -13,6 +13,9 @@ const ICON = {
 };
 
 /* ================================================================ state */
+const urlParams = new URLSearchParams(window.location.search);
+const initialVcam = urlParams.get('vcam') === '1' || (localStorage.getItem('cv_vcam_active') === 'true');
+
 const state = {
     cameras: [],
     currentCam: null,
@@ -20,15 +23,20 @@ const state = {
     aspect: 'contain', // contain (FIT) | cover (FILL) | fill (STRETCH)
     muted: true,
     cleanMode: false,
-    vcamActive: true,
+    vcamActive: initialVcam,
     vcamDevice: 'CamViewer',
     currentStream: '',
+    overlayVisible: true,
 };
 
 const el = {
     app: $('#monitorApp'),
     stage: $('#videoStage'),
     player: $('#camPlayer'),
+    graphicOverlay: $('#monitorGraphicOverlay'),
+    overlayImg: $('#monitorOverlayImg'),
+    overlayBtn: $('#overlayBtn'),
+    overlayLabel: $('#overlayLabel'),
     stateOverlay: $('#monitorState'),
     stateSpinner: $('#stateSpinner'),
     stateIcon: $('#stateIcon'),
@@ -86,6 +94,45 @@ function showCleanBanner() {
     }, 2400);
 }
 
+/* ================================================================ Overlay */
+let currentOverlayImage = null;
+
+function updateMonitorOverlay(cam = state.currentCam) {
+    if (!el.graphicOverlay || !el.overlayImg) return;
+    const hasOverlay = Boolean(cam && cam.overlay && cam.overlay.enabled && state.overlayVisible);
+    el.graphicOverlay.hidden = !hasOverlay;
+
+    if (el.overlayBtn) {
+        el.overlayBtn.classList.toggle('clean-active', hasOverlay);
+        if (el.overlayLabel) {
+            el.overlayLabel.textContent = hasOverlay ? 'OVERLAY: ON' : 'OVERLAY: OFF';
+        }
+    }
+
+    if (hasOverlay) {
+        const url = `/api/cameras/${cam.id}/overlay/render?t=${cam.overlay._v || Date.now()}`;
+        el.overlayImg.src = url;
+        el.overlayImg.style.opacity = cam.overlay.opacity ?? 1;
+        el.overlayImg.style.objectFit = state.aspect || 'contain';
+
+        const img = new Image();
+        img.crossOrigin = 'anonymous';
+        img.src = url;
+        img.onload = () => {
+            currentOverlayImage = img;
+        };
+    } else {
+        el.overlayImg.src = '';
+        currentOverlayImage = null;
+    }
+}
+
+function toggleOverlay() {
+    state.overlayVisible = !state.overlayVisible;
+    updateMonitorOverlay();
+    showOsd(`Overlay: ${state.overlayVisible ? 'ON' : 'OFF'}`, state.quality);
+}
+
 /* ================================================================ Stream player */
 function streamFor(cam, quality) {
     if (!cam || !cam.streams) return '';
@@ -103,6 +150,7 @@ function loadCamera(cam, quality = state.quality, { force = false } = {}) {
 
     updateHeaderUI();
     updateSelectorUI();
+    updateMonitorOverlay(cam);
     notifyVcamCameraName(cam.name);
 
     if (!stream) {
@@ -143,10 +191,23 @@ function loadCamera(cam, quality = state.quality, { force = false } = {}) {
         player.video.style.objectFit = state.aspect;
         player.video.play().catch(() => {});
     }
+
+    // Safety fallback timer if HD stream hangs or is rejected by camera
+    if (quality === 'hd' && cam.streams?.sd && !state._fallbackTried) {
+        player._connectTimer = setTimeout(() => {
+            if (player.state !== 'playing' && !state._fallbackTried) {
+                state._fallbackTried = true;
+                console.warn(`[DualMonitor] HD stream timeout for ${cam.name}, switching to SD...`);
+                playStream(cam, 'sd', true);
+            }
+        }, 5000);
+    }
 }
 
 function onPlayerState({ state: s, message, transport, resolution }) {
     if (s === 'playing') {
+        if (el.player?._connectTimer) clearTimeout(el.player._connectTimer);
+        state._fallbackTried = false;
         el.stateOverlay.hidden = true;
         el.liveBadge.hidden = false;
         el.resBadge.textContent = resolution || '--';
@@ -155,6 +216,12 @@ function onPlayerState({ state: s, message, transport, resolution }) {
             el.player.video.muted = state.muted;
             el.player.video.style.objectFit = state.aspect;
         }
+    } else if (s === 'error' && state.quality === 'hd' && state.currentCam?.streams?.sd && !state._fallbackTried) {
+        if (el.player?._connectTimer) clearTimeout(el.player._connectTimer);
+        state._fallbackTried = true;
+        console.warn(`[DualMonitor] HD stream failed for ${state.currentCam.name}, falling back to SD...`);
+        playStream(state.currentCam, 'sd', true);
+        return;
     } else if (s === 'buffering' || s === 'loading') {
         el.liveBadge.hidden = true;
         showState('loading', `Connecting to ${state.currentCam?.name || 'Camera'}…`, 'Buffering media stream…');
@@ -208,6 +275,9 @@ function toggleAspect() {
     el.aspectLabel.textContent = labels[state.aspect];
     if (el.player?.video) {
         el.player.video.style.objectFit = state.aspect;
+    }
+    if (el.overlayImg) {
+        el.overlayImg.style.objectFit = state.aspect;
     }
     showOsd(`${state.currentCam?.name || 'Camera'} [${labels[state.aspect]}]`, state.quality);
 }
@@ -382,6 +452,14 @@ function drawVideoToVcamCanvas(v) {
         const dh = vh * scale;
         vcamCtx.drawImage(v, (cw - dw) / 2, (ch - dh) / 2, dw, dh);
     }
+
+    if (state.currentCam?.overlay?.enabled && state.overlayVisible && currentOverlayImage && currentOverlayImage.complete && currentOverlayImage.naturalWidth > 0) {
+        vcamCtx.save();
+        vcamCtx.globalAlpha = state.currentCam.overlay.opacity ?? 1.0;
+        vcamCtx.drawImage(currentOverlayImage, 0, 0, cw, ch);
+        vcamCtx.restore();
+    }
+
     return true;
 }
 
@@ -455,16 +533,18 @@ async function stopVirtualCamera() {
         vcamWs = null;
     }
     try {
-        await fetch('/api/vcam/stop', { method: 'POST' });
+        await fetch('/api/vcam/stop', { method: 'POST', keepalive: true });
     } catch {}
 }
 
 function toggleVirtualCamera() {
     if (state.vcamActive) {
         stopVirtualCamera();
+        try { localStorage.setItem('cv_vcam_active', 'false'); } catch {}
         showOsd('Zoom Virtual Camera Off', state.quality);
     } else {
         state.vcamActive = true;
+        try { localStorage.setItem('cv_vcam_active', 'true'); } catch {}
         startVirtualCamera();
         showOsd(`Zoom Camera On: ${state.vcamDevice}`, state.quality);
     }
@@ -541,7 +621,11 @@ function setupSync() {
 
     // Setup worker background keep-alive for uninterrupted OBS/vMix/Zoom streaming
     setupBackgroundKeepAlive();
-    startVirtualCamera();
+    if (state.vcamActive) {
+        startVirtualCamera();
+    } else {
+        updateVcamUI(false);
+    }
 
     window.addEventListener('beforeunload', () => {
         if (backgroundWatchdog) backgroundWatchdog.stop();
@@ -597,6 +681,7 @@ resetIdleTimer();
 el.aspectBtn.addEventListener('click', toggleAspect);
 el.qualityBtn.addEventListener('click', toggleQuality);
 el.audioBtn.addEventListener('click', toggleMute);
+el.overlayBtn?.addEventListener('click', toggleOverlay);
 el.vcamBtn?.addEventListener('click', toggleVirtualCamera);
 el.cleanBtn.addEventListener('click', toggleCleanMode);
 el.fullBtn.addEventListener('click', toggleFullscreen);
@@ -633,6 +718,9 @@ document.addEventListener('keydown', e => {
             break;
         case 'h':
             toggleQuality();
+            break;
+        case 'l':
+            toggleOverlay();
             break;
         case 'a':
             toggleAspect();

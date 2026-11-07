@@ -6,7 +6,24 @@ const $$ = (sel, el = document) => [...el.querySelectorAll(sel)];
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
 const store = {
     get: (k, d) => { try { return JSON.parse(localStorage.getItem('cv_' + k)) ?? d; } catch { return d; } },
-    set: (k, v) => localStorage.setItem('cv_' + k, JSON.stringify(v)),
+    set: (k, v) => {
+        try {
+            localStorage.setItem('cv_' + k, JSON.stringify(v));
+        } catch (e) {
+            // QuotaExceededError: purge thumbnail caches and retry once
+            try {
+                for (let i = localStorage.length - 1; i >= 0; i--) {
+                    const key = localStorage.key(i);
+                    if (key && key.startsWith('cv_thumb_')) {
+                        localStorage.removeItem(key);
+                    }
+                }
+                localStorage.setItem('cv_' + k, JSON.stringify(v));
+            } catch {
+                // If storage is full or disabled, gracefully degrade without breaking UI
+            }
+        }
+    },
 };
 
 async function api(path, opts = {}) {
@@ -35,6 +52,7 @@ const ICON = {
     check: '<svg viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></svg>',
     x: '<svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg>',
     ptz: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m12 6 2.5 2.5h-5L12 6zM12 18l2.5-2.5h-5L12 18zM6 12l2.5-2.5v5L6 12zM18 12l-2.5-2.5v5L18 12z"/><circle cx="12" cy="12" r="1.5"/></svg>',
+    overlay: '<svg viewBox="0 0 24 24"><path d="m12 2 10 5-10 5L2 7l10-5z"/><path d="m2 17 10 5 10-5"/><path d="m2 12 10 5 10-5"/></svg>',
 };
 
 const BRAND_HINTS = {
@@ -177,7 +195,14 @@ function createTile(cam, {quality = 'hd', single = false} = {}) {
     const tile = document.createElement('div');
     tile.className = 'tile';
     tile.dataset.id = cam.id;
+    const ovlActive = Boolean(cam.overlay && cam.overlay.enabled);
+    const ovlUrl = ovlActive ? `/api/cameras/${cam.id}/overlay/render?t=${cam.overlay._v || Date.now()}` : '';
+    const ovlOpacity = cam.overlay?.opacity ?? 1;
+
     tile.innerHTML = `
+        <div class="cam-graphic-overlay ${ovlActive ? '' : 'hidden'}" data-overlay-id="${cam.id}">
+            ${ovlActive ? `<img src="${ovlUrl}" style="opacity: ${ovlOpacity}" alt="Overlay">` : ''}
+        </div>
         <div class="tile-state"></div>
         <div class="tile-overlay">
             <div class="tile-top">
@@ -191,6 +216,7 @@ function createTile(cam, {quality = 'hd', single = false} = {}) {
             <div class="tile-bottom">
                 <div class="controls">
                     <button class="ctrl" data-act="ptz" title="Pan / Tilt controls (P)">${ICON.ptz}</button>
+                    <button class="ctrl ${ovlActive ? 'has-overlay' : ''}" data-act="overlay" title="Camera Overlay (GTZIP / Image) (L)">${ICON.overlay}</button>
                     ${single ? `
                     <button class="ctrl" data-act="mute" title="Mute / unmute (M)">${state.muted ? ICON.mute : ICON.sound}</button>
                     ${cam.streams.sd ? `<button class="ctrl" data-act="quality" title="Toggle HD / SD (H)">${quality.toUpperCase()}</button>` : ''}
@@ -208,6 +234,7 @@ function createTile(cam, {quality = 'hd', single = false} = {}) {
 function attachPlayer(tile, cam, quality) {
     const old = $('cam-player', tile);
     if (old) old.destroy();
+    if (tile._connectTimer) clearTimeout(tile._connectTimer);
     tile.classList.remove('playing');
     tile.dataset.quality = quality;
 
@@ -221,10 +248,33 @@ function attachPlayer(tile, cam, quality) {
     tile.prepend(player);
     player.src = `/api/ws?src=${encodeURIComponent(streamFor(cam, quality))}`;
     if (player.video) player.video.muted = state.muted;
+
+    // If attempting HD and SD is available, set a safety fallback timer in case HD encoder is busy/hung
+    if (quality === 'hd' && cam.streams?.sd && !tile._fallbackTried) {
+        tile._connectTimer = setTimeout(() => {
+            if (!tile.classList.contains('playing') && !tile._fallbackTried) {
+                tile._fallbackTried = true;
+                console.warn(`[CamViewer] HD stream timeout for ${cam.name}, switching to SD...`);
+                attachPlayer(tile, cam, 'sd');
+            }
+        }, 5000);
+    }
+
     return player;
 }
 
 function onPlayerState(tile, cam, player, {state: s, message, transport, resolution}) {
+    if (s === 'playing') {
+        if (tile._connectTimer) clearTimeout(tile._connectTimer);
+        tile._fallbackTried = false;
+    } else if (s === 'error' && tile.dataset.quality === 'hd' && cam.streams?.sd && !tile._fallbackTried) {
+        if (tile._connectTimer) clearTimeout(tile._connectTimer);
+        tile._fallbackTried = true;
+        console.warn(`[CamViewer] HD stream error for ${cam.name}, falling back to SD...`);
+        attachPlayer(tile, cam, 'sd');
+        return;
+    }
+
     const live = $('.badge.live', tile);
     const meta = $('.badge.meta', tile);
     const playing = s === 'playing' || (s === 'buffering' && player.classList.contains('ready'));
@@ -253,12 +303,18 @@ function renderTileState(tile, cam, s, message = '') {
     const status = camById(cam.id)?.status || cam.status;
     if (s === 'playing' || s === 'buffering') { box.innerHTML = ''; return; }
 
+    // If fallback was just triggered, show loading instead of error box
+    if (tile._fallbackTried && s !== 'error') {
+        box.innerHTML = `<div class="box"><div class="spinner"></div><div class="msg">Connecting to SD stream…</div></div>`;
+        return;
+    }
+
     // Prefer the backend's diagnosis (wrong password, offline...) over a generic spinner.
-    const problem = ['auth', 'offline', 'notfound', 'error'].includes(status.status);
+    const problem = ['auth', 'offline', 'notfound'].includes(status.status);
     if (s === 'error' || problem) {
         const isAuth = status.status === 'auth';
         const title = isAuth ? 'Login failed' : status.status === 'offline' ? 'Camera offline' : 'Can’t play stream';
-        const msg = problem ? status.message : message;
+        const msg = problem ? status.message : (message || 'The stream could not be started.');
         box.innerHTML = `
             <div class="box">
                 <div class="state-icon ${isAuth ? 'warn' : ''}">${isAuth ? ICON.lock : ICON.alert}</div>
@@ -289,8 +345,35 @@ function saveThumb(id, player) {
 function snapshot(tile) {
     const player = $('cam-player', tile);
     const cam = camById(tile.dataset.id);
-    const data = player?.snapshot();
-    if (!data) { toast('No video frame yet.'); return; }
+    const video = player?.video;
+
+    if (!video || !video.videoWidth) {
+        const data = player?.snapshot();
+        if (!data) { toast('No video frame yet.'); return; }
+        const a = document.createElement('a');
+        const ts = new Date().toISOString().replace(/[:T]/g, '-').slice(0, 19);
+        a.href = data;
+        a.download = `${cam.name.replace(/[^\w\-]+/g, '_')}_${ts}.jpg`;
+        a.click();
+        toast(`Snapshot saved: ${esc(cam.name)}`, 'online');
+        return;
+    }
+
+    const canvas = document.createElement('canvas');
+    canvas.width = video.videoWidth;
+    canvas.height = video.videoHeight;
+    const ctx = canvas.getContext('2d');
+    ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+
+    const overlayImg = $('.cam-graphic-overlay img', tile);
+    if (overlayImg && cam?.overlay?.enabled && overlayImg.complete && overlayImg.naturalWidth > 0) {
+        ctx.save();
+        ctx.globalAlpha = cam.overlay.opacity ?? 1.0;
+        ctx.drawImage(overlayImg, 0, 0, canvas.width, canvas.height);
+        ctx.restore();
+    }
+
+    const data = canvas.toDataURL('image/jpeg', 0.92);
     const a = document.createElement('a');
     const ts = new Date().toISOString().replace(/[:T]/g, '-').slice(0, 19);
     a.href = data;
@@ -366,13 +449,10 @@ function sendPtz(camId, action, direction, speed = 0.6) {
     }).catch(() => {});
 }
 
-function startPtzMove(btn) {
-    const pad = btn.closest('.ptz-pad');
-    if (!pad) return;
-    const camId = pad.dataset.cam;
-    const dir = btn.dataset.dir;
-    btn.classList.add('active');
-    pad.classList.add('moving');
+function startPtz(camId, dir, btn = null, pad = null) {
+    if (!camId || !dir) return;
+    if (btn) btn.classList.add('active');
+    if (pad) pad.classList.add('moving');
     ptzMoving = true;
 
     sendPtz(camId, 'step', dir);
@@ -383,6 +463,12 @@ function startPtzMove(btn) {
             sendPtz(camId, 'move', dir, 0.6);
         }
     }, 280);
+}
+
+function startPtzMove(btn) {
+    const pad = btn.closest('.ptz-pad');
+    if (!pad) return;
+    startPtz(pad.dataset.cam, btn.dataset.dir, btn, pad);
 }
 
 function stopPtzMove(btn) {
@@ -417,9 +503,14 @@ document.addEventListener('pointercancel', e => {
     if (ptzMoving) stopPtzMove();
 });
 
+window.addEventListener('blur', () => {
+    if (ptzMoving) stopPtzMove();
+});
+
 el.stage.addEventListener('click', e => {
     if (e.target.closest('[data-ptz="close"]')) {
         e.stopPropagation();
+        if (ptzMoving) stopPtzMove();
         const p = e.target.closest('.ptz-pad');
         const t = p?.closest('.tile');
         $('[data-act="ptz"]', t)?.classList.remove('on');
@@ -433,6 +524,7 @@ el.stage.addEventListener('click', e => {
         const cam = tile && camById(tile.dataset.id);
         switch (act) {
             case 'ptz': togglePtz(tile); break;
+            case 'overlay': openOverlayModal(cam); break;
             case 'mute': setMuted(!state.muted); break;
             case 'quality': toggleQuality(); break;
             case 'snap': snapshot(tile); break;
@@ -789,7 +881,8 @@ $('#menuBtn').addEventListener('click', () => el.app.classList.toggle('menu-open
 const form = {
     modal: $('#camModal'), el: $('#camForm'), title: $('#camModalTitle'),
     paste: $('#f_paste'), name: $('#f_name'), group: $('#f_group'),
-    host: $('#f_host'), port: $('#f_port'), user: $('#f_user'), pass: $('#f_pass'),
+    host: $('#f_host'), port: $('#f_port'), onvifPort: $('#f_onvif_port'),
+    user: $('#f_user'), pass: $('#f_pass'),
     pwClear: $('#pwClear'),
     main: $('#f_main'), sub: $('#f_sub'), hint: $('#brandHint'),
     result: $('#testResult'), test: $('#testBtn'), save: $('#saveBtn'), del: $('#deleteBtn'),
@@ -804,6 +897,7 @@ function setBrand(brand, {fillPaths = true} = {}) {
     if (fillPaths && p) {
         form.main.value = p.main;
         form.sub.value = p.sub;
+        if (p.onvif_port) form.onvifPort.value = p.onvif_port;
     }
     form.main.placeholder = p?.main || 'path/to/stream';
     form.sub.placeholder = p?.sub || '(optional)';
@@ -818,6 +912,14 @@ function openModal(cam = null) {
     form.title.textContent = cam ? `Edit ${cam.name}` : 'Add camera';
     form.save.textContent = cam ? 'Save changes' : 'Save camera';
     form.del.hidden = !cam;
+    const ovlBtn = $('#camModalOverlayBtn');
+    if (ovlBtn) {
+        ovlBtn.hidden = !cam;
+        ovlBtn.onclick = () => {
+            closeModals();
+            openOverlayModal(cam);
+        };
+    }
     form.pwClear.hidden = !(cam && cam.has_password);
     $('#advanced').open = false;
     $('#groupList').innerHTML = [...new Set(state.cameras.map(c => c.group).filter(Boolean))]
@@ -828,6 +930,7 @@ function openModal(cam = null) {
         form.group.value = cam.group;
         form.host.value = cam.host;
         form.port.value = cam.port;
+        form.onvifPort.value = cam.onvif_port || 2020;
         form.user.value = cam.username;
         form.pass.placeholder = cam.has_password ? 'Saved — leave blank to keep' : '••••••••';
         setBrand(cam.brand, {fillPaths: false});
@@ -836,6 +939,7 @@ function openModal(cam = null) {
     } else {
         form.pass.placeholder = '••••••••';
         setBrand('tapo');
+        form.onvifPort.value = state.presets?.tapo?.onvif_port || 2020;
     }
     form.modal.hidden = false;
     setTimeout(() => form.name.focus(), 50);
@@ -919,6 +1023,7 @@ function formBody() {
         brand: form.brand,
         host: ensureHost(),
         port: +form.port.value || 554,
+        onvif_port: +form.onvifPort.value || 2020,
         username: form.user.value.trim(),
         password: form.pass.value.trim(),
         clear_password: form.clearPass,
@@ -1005,6 +1110,459 @@ form.del.addEventListener('click', async () => {
     toast(`${esc(cam.name)} deleted`);
 });
 
+/* ================================================================ overlay modal */
+const overlayState = {
+    cam: null,
+    overlay: null,
+    textValues: {},
+    opacity: 1,
+    enabled: true,
+    presets: null,
+    selectedCategory: 'all',
+    search: '',
+    previewTimer: null,
+};
+
+async function openOverlayModal(cam) {
+    if (!cam) return;
+    overlayState.cam = cam;
+    overlayState.overlay = cam.overlay ? JSON.parse(JSON.stringify(cam.overlay)) : null;
+    overlayState.textValues = overlayState.overlay?.text_values ? {...overlayState.overlay.text_values} : {};
+    overlayState.opacity = overlayState.overlay?.opacity ?? 1;
+    overlayState.enabled = overlayState.overlay?.enabled ?? true;
+
+    $('#overlayCamBadge').textContent = cam.name;
+    const studioBtn = $('#openOverlayStudioBtn');
+    if (studioBtn) studioBtn.href = `/overlay-editor?cam=${encodeURIComponent(cam.id)}`;
+    renderOverlayModalUI();
+    $('#overlayModal').hidden = false;
+
+    if (!overlayState.presets) {
+        loadOverlayPresets();
+    }
+}
+
+function renderOverlayModalUI(forcePicker = false) {
+    const hasOverlay = Boolean(overlayState.overlay && !forcePicker);
+    $('#overlayActiveSection').hidden = !hasOverlay;
+    $('#overlayPickerSection').hidden = hasOverlay;
+    $('#removeOverlayBtn').hidden = !overlayState.overlay;
+    $('#changeOverlayBtn').hidden = !hasOverlay;
+
+    if (hasOverlay) {
+        const ovl = overlayState.overlay;
+        $('#overlayFilename').textContent = ovl.filename || 'Overlay';
+        $('#overlayTypeBadge').textContent = (ovl.type || 'gtzip').toUpperCase();
+        $('#overlayTypeBadge').className = 'overlay-badge' + (ovl.type === 'image' ? ' img-badge' : '');
+        $('#overlayEnableToggle').checked = overlayState.enabled;
+        $('#overlayOpacityInput').value = Math.round(overlayState.opacity * 100);
+        $('#overlayOpacityVal').textContent = Math.round(overlayState.opacity * 100) + '%';
+
+        // Render editable text elements if gtzip has them
+        const textSection = $('#overlayTextSection');
+        const textGrid = $('#overlayTextFields');
+        if (ovl.text_elements && ovl.text_elements.length > 0) {
+            textSection.hidden = false;
+            textGrid.innerHTML = ovl.text_elements.map(elem => {
+                const val = overlayState.textValues[elem.name] ?? elem.value ?? elem.default ?? '';
+                return `
+                <div class="text-field-card">
+                    <div class="text-field-header">
+                        <label class="text-field-label" for="txt_${esc(elem.name)}">${esc(elem.name)}</label>
+                        <button type="button" class="text-field-reset" data-reset="${esc(elem.name)}" title="Reset to original title default">↺ Reset</button>
+                    </div>
+                    <input id="txt_${esc(elem.name)}" data-name="${esc(elem.name)}" value="${esc(val)}" placeholder="${esc(elem.default || elem.name)}">
+                </div>`;
+            }).join('');
+        } else {
+            textSection.hidden = true;
+            textGrid.innerHTML = '';
+        }
+
+        updateLivePreview(true);
+    } else {
+        switchOverlayPickerTab('upload');
+    }
+}
+
+async function updateLivePreview(immediate = false) {
+    if (!overlayState.cam) return;
+    const stage = $('#overlayPreviewStage');
+    const loading = $('#previewLoading');
+    if (!stage) return;
+
+    const doUpdate = async () => {
+        if (loading) loading.hidden = false;
+        try {
+            const res = await fetch(`/api/cameras/${overlayState.cam.id}/overlay/preview`, {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({text_values: overlayState.textValues}),
+            });
+            if (res.ok) {
+                const mime = res.headers.get('content-type') || '';
+                if (mime.includes('svg')) {
+                    const svgText = await res.text();
+                    stage.innerHTML = `<div class="preview-loading" id="previewLoading" hidden><div class="spinner"></div></div>` + svgText;
+                    const svgEl = stage.querySelector('svg');
+                    if (svgEl) {
+                        svgEl.style.opacity = overlayState.opacity;
+                        svgEl.style.filter = overlayState.enabled ? 'none' : 'grayscale(1) opacity(0.35)';
+                    }
+                } else {
+                    const blob = await res.blob();
+                    const url = URL.createObjectURL(blob);
+                    stage.innerHTML = `<div class="preview-loading" id="previewLoading" hidden><div class="spinner"></div></div><img src="${url}" style="opacity: ${overlayState.opacity}; filter: ${overlayState.enabled ? 'none' : 'grayscale(1) opacity(0.35)'}" alt="Preview">`;
+                }
+            }
+        } catch (e) {
+            console.error('Preview update error:', e);
+        } finally {
+            const l = $('#previewLoading');
+            if (l) l.hidden = true;
+        }
+    };
+
+    if (overlayState.previewTimer) clearTimeout(overlayState.previewTimer);
+    if (immediate) {
+        await doUpdate();
+    } else {
+        overlayState.previewTimer = setTimeout(doUpdate, 150);
+    }
+}
+
+function getSampleTemplateSvg(title = 'Title', category = 'Lower Third') {
+    const safeTitle = esc(String(title).substring(0, 24));
+    const safeCat = esc(String(category).substring(0, 18));
+    const combo = (String(title) + ' ' + String(category)).toLowerCase();
+    const isScoreboard = /score|match|game|vs/i.test(combo);
+    const isSocial = /social|chat|tweet|message/i.test(combo);
+
+    let graphic = '';
+    if (isScoreboard) {
+        graphic = `
+            <rect x="24" y="28" width="272" height="38" rx="5" fill="#0f172a" stroke="#2563eb" stroke-width="1.5"/>
+            <rect x="24" y="28" width="80" height="38" rx="5" fill="#1e293b"/>
+            <text x="64" y="52" font-family="Segoe UI, Arial, sans-serif" font-size="12" font-weight="bold" fill="#38bdf8" text-anchor="middle">HOME</text>
+            <text x="135" y="53" font-family="Segoe UI, Arial, sans-serif" font-size="15" font-weight="bold" fill="#fbbf24" text-anchor="middle">0 - 0</text>
+            <rect x="216" y="28" width="80" height="38" rx="5" fill="#1e293b"/>
+            <text x="256" y="52" font-family="Segoe UI, Arial, sans-serif" font-size="12" font-weight="bold" fill="#f87171" text-anchor="middle">AWAY</text>
+        `;
+    } else if (isSocial) {
+        graphic = `
+            <rect x="24" y="96" width="272" height="58" rx="6" fill="#0f172a" stroke="#0ea5e9" stroke-width="1.5"/>
+            <circle cx="52" cy="125" r="14" fill="#0ea5e9"/>
+            <rect x="76" y="112" width="100" height="10" rx="3" fill="#ffffff"/>
+            <rect x="76" y="128" width="180" height="8" rx="2" fill="#94a3b8"/>
+        `;
+    } else {
+        graphic = `
+            <rect x="24" y="98" width="220" height="34" rx="4" fill="#2563eb"/>
+            <rect x="24" y="136" width="150" height="22" rx="3" fill="#0f172a" stroke="#3b82f6" stroke-width="1"/>
+            <text x="36" y="121" font-family="Segoe UI, Arial, sans-serif" font-size="14" font-weight="bold" fill="#ffffff">${safeTitle}</text>
+            <text x="36" y="152" font-family="Segoe UI, Arial, sans-serif" font-size="10" font-weight="bold" fill="#93c5fd">${safeCat}</text>
+        `;
+    }
+
+    const svg = `
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 180" width="100%" height="100%">
+            <defs>
+                <linearGradient id="sample_bg" x1="0%" y1="0%" x2="100%" y2="100%">
+                    <stop offset="0%" stop-color="#0b1120"/>
+                    <stop offset="100%" stop-color="#030712"/>
+                </linearGradient>
+            </defs>
+            <rect width="320" height="180" fill="url(#sample_bg)"/>
+            <line x1="0" y1="90" x2="320" y2="90" stroke="rgba(255,255,255,0.04)" stroke-dasharray="4 4"/>
+            <line x1="160" y1="0" x2="160" y2="180" stroke="rgba(255,255,255,0.04)" stroke-dasharray="4 4"/>
+            ${graphic}
+        </svg>
+    `;
+    return 'data:image/svg+xml;utf8,' + encodeURIComponent(svg);
+}
+
+async function loadOverlayPresets() {
+    try {
+        const res = await api('/api/overlays/presets');
+        overlayState.presets = res.presets || [];
+        $('#presetCount').textContent = overlayState.presets.length;
+        renderPresetCategories();
+        renderPresetsGrid();
+    } catch (e) {
+        console.error('Failed to load presets:', e);
+        $('#presetCount').textContent = '0';
+    }
+}
+
+function renderPresetCategories() {
+    if (!overlayState.presets) return;
+    const cats = ['all', ...new Set(overlayState.presets.map(p => p.category))];
+    const container = $('#presetCategoryChips');
+    container.innerHTML = cats.map(cat => `
+        <button type="button" class="${overlayState.selectedCategory === cat ? 'active' : ''}" data-cat="${esc(cat)}">
+            ${esc(cat === 'all' ? 'All Titles' : cat)}
+        </button>
+    `).join('');
+}
+
+function renderPresetsGrid() {
+    const grid = $('#presetsGrid');
+    if (!overlayState.presets || !overlayState.presets.length) {
+        grid.innerHTML = `<div class="presets-empty">No vMix GT title presets found on this PC. You can upload custom .gtzip or image files above.</div>`;
+        return;
+    }
+
+    const q = overlayState.search.toLowerCase();
+    const filtered = overlayState.presets.filter(p => {
+        const matchCat = overlayState.selectedCategory === 'all' || p.category === overlayState.selectedCategory;
+        const matchSearch = !q || p.name.toLowerCase().includes(q) || p.category.toLowerCase().includes(q);
+        return matchCat && matchSearch;
+    });
+
+    if (!filtered.length) {
+        grid.innerHTML = `<div class="presets-empty">No titles match “${esc(overlayState.search)}”.</div>`;
+        return;
+    }
+
+    grid.innerHTML = filtered.map(p => {
+        const fallback = getSampleTemplateSvg(p.name, p.category);
+        return `
+        <div class="preset-card" data-path="${esc(p.path)}" role="button" tabindex="0" title="Click to use ${esc(p.name)}">
+            <div class="preset-thumb">
+                <img src="/api/overlays/preset-thumb?path=${encodeURIComponent(p.path)}" alt="${esc(p.name)}" loading="lazy" onerror="this.onerror=null; this.src='${fallback}';">
+            </div>
+            <div class="preset-meta">
+                <span class="preset-category">${esc(p.category)}</span>
+                <span class="preset-name">${esc(p.name)}</span>
+            </div>
+        </div>
+    `;
+    }).join('');
+}
+
+function switchOverlayPickerTab(tab) {
+    $('#tabUploadBtn').classList.toggle('active', tab === 'upload');
+    $('#tabPresetsBtn').classList.toggle('active', tab === 'presets');
+    $('#tabUploadContent').hidden = tab !== 'upload';
+    $('#tabPresetsContent').hidden = tab !== 'presets';
+}
+
+async function uploadOverlayFile(file) {
+    if (!overlayState.cam || !file) return;
+    const formData = new FormData();
+    formData.append('file', file, file.name);
+
+    toast(`Uploading ${esc(file.name)}…`);
+    try {
+        const res = await fetch(`/api/cameras/${overlayState.cam.id}/overlay`, {
+            method: 'POST',
+            body: formData,
+        });
+        if (!res.ok) throw new Error(await res.text());
+        const ovl = await res.json();
+        overlayState.overlay = ovl;
+        overlayState.cam.overlay = ovl;
+        overlayState.textValues = ovl.text_values ? {...ovl.text_values} : {};
+        overlayState.opacity = ovl.opacity ?? 1;
+        overlayState.enabled = ovl.enabled ?? true;
+
+        renderOverlayModalUI();
+        updateTileOverlayOnStage(overlayState.cam);
+        toast(`Overlay loaded: ${esc(file.name)}`, 'online');
+    } catch (e) {
+        toast(`Upload failed: ${e.message}`, 'error');
+    }
+}
+
+async function selectOverlayPreset(presetPath) {
+    if (!overlayState.cam || !presetPath) return;
+    toast(`Applying vMix title…`);
+    try {
+        const ovl = await api(`/api/cameras/${overlayState.cam.id}/overlay`, {
+            method: 'POST',
+            body: {preset_path: presetPath},
+        });
+        overlayState.overlay = ovl;
+        overlayState.cam.overlay = ovl;
+        overlayState.textValues = ovl.text_values ? {...ovl.text_values} : {};
+        overlayState.opacity = ovl.opacity ?? 1;
+        overlayState.enabled = ovl.enabled ?? true;
+
+        renderOverlayModalUI();
+        updateTileOverlayOnStage(overlayState.cam);
+        toast(`vMix title loaded: ${esc(ovl.filename)}`, 'online');
+    } catch (e) {
+        toast(`Failed to apply title: ${e.message}`, 'error');
+    }
+}
+
+function updateTileOverlayOnStage(cam) {
+    $$(`.tile[data-id="${cam.id}"]`).forEach(tile => {
+        const ovlWrap = $('.cam-graphic-overlay', tile);
+        const ovlBtn = $('[data-act="overlay"]', tile);
+        const active = Boolean(cam.overlay && cam.overlay.enabled);
+        if (ovlWrap) {
+            ovlWrap.classList.toggle('hidden', !active);
+            if (active) {
+                let img = $('img', ovlWrap);
+                if (!img) {
+                    img = document.createElement('img');
+                    img.alt = 'Overlay';
+                    ovlWrap.appendChild(img);
+                }
+                img.src = `/api/cameras/${cam.id}/overlay/render?t=${Date.now()}`;
+                img.style.opacity = cam.overlay.opacity ?? 1;
+            } else {
+                ovlWrap.innerHTML = '';
+            }
+        }
+        if (ovlBtn) {
+            ovlBtn.classList.toggle('has-overlay', active);
+        }
+    });
+}
+
+// Setup overlay modal events
+$('#tabUploadBtn')?.addEventListener('click', () => switchOverlayPickerTab('upload'));
+$('#tabPresetsBtn')?.addEventListener('click', () => switchOverlayPickerTab('presets'));
+
+$('#browseFileBtn')?.addEventListener('click', () => $('#overlayFileInput')?.click());
+$('#overlayFileInput')?.addEventListener('change', e => {
+    const file = e.target.files?.[0];
+    if (file) {
+        uploadOverlayFile(file);
+        e.target.value = '';
+    }
+});
+
+const dropZone = $('#overlayDropZone');
+if (dropZone) {
+    ['dragenter', 'dragover'].forEach(name => {
+        dropZone.addEventListener(name, e => {
+            e.preventDefault();
+            dropZone.classList.add('dragover');
+        });
+    });
+    ['dragleave', 'drop'].forEach(name => {
+        dropZone.addEventListener(name, e => {
+            e.preventDefault();
+            dropZone.classList.remove('dragover');
+        });
+    });
+    dropZone.addEventListener('drop', e => {
+        const file = e.dataTransfer.files?.[0];
+        if (file) uploadOverlayFile(file);
+    });
+    dropZone.addEventListener('click', e => {
+        if (e.target.id !== 'browseFileBtn') $('#overlayFileInput')?.click();
+    });
+}
+
+$('#presetCategoryChips')?.addEventListener('click', e => {
+    const btn = e.target.closest('button[data-cat]');
+    if (btn) {
+        overlayState.selectedCategory = btn.dataset.cat;
+        $$('#presetCategoryChips button').forEach(b => b.classList.toggle('active', b === btn));
+        renderPresetsGrid();
+    }
+});
+
+$('#presetSearchInput')?.addEventListener('input', e => {
+    overlayState.search = e.target.value.trim();
+    renderPresetsGrid();
+});
+
+$('#presetsGrid')?.addEventListener('click', e => {
+    const card = e.target.closest('.preset-card');
+    if (card && card.dataset.path) {
+        selectOverlayPreset(card.dataset.path);
+    }
+});
+
+$('#overlayTextFields')?.addEventListener('input', e => {
+    const input = e.target.closest('input[data-name]');
+    if (input) {
+        overlayState.textValues[input.dataset.name] = input.value;
+        updateLivePreview();
+    }
+});
+
+$('#overlayTextFields')?.addEventListener('click', e => {
+    const reset = e.target.closest('button[data-reset]');
+    if (reset) {
+        const name = reset.dataset.reset;
+        const elem = overlayState.overlay?.text_elements?.find(el => el.name === name);
+        if (elem) {
+            const def = elem.default || '';
+            overlayState.textValues[name] = def;
+            const input = $(`#txt_${CSS.escape(name)}`);
+            if (input) input.value = def;
+            updateLivePreview();
+        }
+    }
+});
+
+$('#overlayOpacityInput')?.addEventListener('input', e => {
+    overlayState.opacity = parseFloat(e.target.value) / 100;
+    $('#overlayOpacityVal').textContent = e.target.value + '%';
+    const preview = $('#overlayPreviewStage svg, #overlayPreviewStage img');
+    if (preview) preview.style.opacity = overlayState.opacity;
+});
+
+$('#overlayEnableToggle')?.addEventListener('change', e => {
+    overlayState.enabled = e.target.checked;
+    const preview = $('#overlayPreviewStage svg, #overlayPreviewStage img');
+    if (preview) preview.style.filter = overlayState.enabled ? 'none' : 'grayscale(1) opacity(0.35)';
+});
+
+$('#changeOverlayBtn')?.addEventListener('click', () => {
+    renderOverlayModalUI(true);
+});
+
+$('#removeOverlayBtn')?.addEventListener('click', async () => {
+    const cam = overlayState.cam;
+    if (!cam) return;
+    if (!confirm(`Remove overlay from “${cam.name}”?`)) return;
+
+    try {
+        await api(`/api/cameras/${cam.id}/overlay`, {method: 'DELETE'});
+        cam.overlay = null;
+        overlayState.overlay = null;
+        updateTileOverlayOnStage(cam);
+        closeModals();
+        toast(`Overlay removed: ${esc(cam.name)}`);
+    } catch (e) {
+        toast(`Error removing overlay: ${e.message}`, 'error');
+    }
+});
+
+$('#saveOverlayBtn')?.addEventListener('click', async () => {
+    const cam = overlayState.cam;
+    if (!cam) return;
+
+    if (!overlayState.overlay) {
+        closeModals();
+        return;
+    }
+
+    try {
+        const updated = await api(`/api/cameras/${cam.id}/overlay`, {
+            method: 'PUT',
+            body: {
+                enabled: overlayState.enabled,
+                opacity: overlayState.opacity,
+                text_values: overlayState.textValues,
+            },
+        });
+        cam.overlay = updated;
+        updateTileOverlayOnStage(cam);
+        closeModals();
+        toast(`Overlay saved for ${esc(cam.name)}`, 'online');
+    } catch (e) {
+        toast(`Error saving overlay: ${e.message}`, 'error');
+    }
+});
+
 /* ================================================================ keyboard */
 document.addEventListener('keydown', e => {
     const typing = e.target.matches('input, textarea, select');
@@ -1018,29 +1576,30 @@ document.addEventListener('keydown', e => {
     }
     if (typing || modalOpen || e.ctrlKey || e.metaKey || e.altKey) return;
 
+    const k = e.key.toLowerCase();
+    // Prevent repeated keydown events from spamming concurrent PTZ step requests
+    if (e.repeat && ['w', 'a', 's', 'd', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright'].includes(k)) {
+        e.preventDefault();
+        return;
+    }
+
     const tile = $('.single .tile');
-    switch (e.key.toLowerCase()) {
+    switch (k) {
         case 'arrowup': {
             const pad = $('.ptz-pad');
-            const target = pad ? pad.closest('.tile') : (tile || $('.tile'));
-            if (target) {
-                const btn = pad && $('.ptz-btn.up', pad);
-                if (btn) btn.classList.add('active');
-                pad?.classList.add('moving');
-                ptzMoving = true;
-                sendPtz(target.dataset.id, 'step', 'up');
+            if (pad) {
+                const target = pad.closest('.tile');
+                const btn = $('.ptz-btn.up', pad);
+                startPtz(target?.dataset?.id, 'up', btn, pad);
             }
             break;
         }
         case 'arrowdown': {
             const pad = $('.ptz-pad');
-            const target = pad ? pad.closest('.tile') : (tile || $('.tile'));
-            if (target) {
-                const btn = pad && $('.ptz-btn.down', pad);
-                if (btn) btn.classList.add('active');
-                pad?.classList.add('moving');
-                ptzMoving = true;
-                sendPtz(target.dataset.id, 'step', 'down');
+            if (pad) {
+                const target = pad.closest('.tile');
+                const btn = $('.ptz-btn.down', pad);
+                startPtz(target?.dataset?.id, 'down', btn, pad);
             }
             break;
         }
@@ -1049,10 +1608,7 @@ document.addEventListener('keydown', e => {
             if (pad) {
                 const target = pad.closest('.tile');
                 const btn = $('.ptz-btn.right', pad);
-                if (btn) btn.classList.add('active');
-                pad.classList.add('moving');
-                ptzMoving = true;
-                sendPtz(target.dataset.id, 'step', 'right');
+                startPtz(target?.dataset?.id, 'right', btn, pad);
             } else {
                 step(1);
             }
@@ -1063,10 +1619,7 @@ document.addEventListener('keydown', e => {
             if (pad) {
                 const target = pad.closest('.tile');
                 const btn = $('.ptz-btn.left', pad);
-                if (btn) btn.classList.add('active');
-                pad.classList.add('moving');
-                ptzMoving = true;
-                sendPtz(target.dataset.id, 'step', 'left');
+                startPtz(target?.dataset?.id, 'left', btn, pad);
             } else {
                 step(-1);
             }
@@ -1079,6 +1632,7 @@ document.addEventListener('keydown', e => {
         case 'h': toggleQuality(); break;
         case 'o': openDualMonitor(); break;
         case 'p': togglePtz(tile || $('.tile')); break;
+        case 'l': openOverlayModal(selected() || state.cameras[0]); break;
         case 'w':
         case 'a':
         case 's':
@@ -1087,12 +1641,9 @@ document.addEventListener('keydown', e => {
             const target = pad ? pad.closest('.tile') : (tile || $('.tile'));
             if (target) {
                 const dirMap = { w: 'up', s: 'down', a: 'left', d: 'right' };
-                const dir = dirMap[e.key.toLowerCase()];
+                const dir = dirMap[k];
                 const btn = pad && $(`.ptz-btn.${dir}`, pad);
-                if (btn) btn.classList.add('active');
-                pad?.classList.add('moving');
-                ptzMoving = true;
-                sendPtz(target.dataset.id, 'step', dir);
+                startPtz(target.dataset.id, dir, btn, pad);
             }
             break;
         }

@@ -15,6 +15,7 @@ a = Analysis(
     ] + pyvirtualcam_binaries,
     datas=[
         (str(ROOT / 'web'), 'web'),
+        (str(ROOT / 'templates'), 'templates'),
     ] + pyvirtualcam_datas,
     hiddenimports=[
         'aiohttp',
@@ -23,6 +24,7 @@ a = Analysis(
         'yarl',
         'multidict',
         'onvif_ptz',
+        'overlay_manager',
         'rtsp_probe',
         'secret_store',
         'virtual_cam',
@@ -52,7 +54,7 @@ exe = EXE(
     a.zipfiles,
     a.datas,
     [],
-    name='CamViewer_v.1.1',
+    name='CamViewer_v.1.2',
     icon=str(ROOT / 'web' / 'icon.ico'),
     debug=False,
     bootloader_ignore_signals=False,

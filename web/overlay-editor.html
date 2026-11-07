@@ -1,0 +1,445 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>CamViewer v1.2 — Overlay Studio & Title Editor</title>
+    <link rel="icon" type="image/x-icon" href="/icon.ico">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Anton&family=Archivo+Black&family=Barlow+Condensed:wght@600;700;800&family=Barlow:wght@400;600;700&family=Bebas+Neue&family=Fira+Sans:wght@400;600;700&family=Inter:wght@400;600;700;800&family=JetBrains+Mono:wght@400;700&family=Montserrat:ital,wght@0,400;0,600;0,700;0,800;1,400;1,700&family=Open+Sans:wght@400;600;700&family=Oswald:wght@500;600;700&family=Outfit:wght@400;600;700&family=Playfair+Display:ital,wght@0,600;0,700;1,600&family=Poppins:wght@400;600;700&family=Roboto+Condensed:wght@400;700&family=Roboto+Mono:wght@400;700&family=Roboto:wght@400;500;700&family=Teko:wght@600;700&family=Titillium+Web:wght@600;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="/styles.css?v=1.2">
+    <link rel="stylesheet" href="/overlay-editor.css?v=1.2">
+</head>
+<body class="studio-body">
+    <!-- Top Studio Navbar -->
+    <header class="studio-header">
+        <div class="studio-brand">
+            <a href="/" class="studio-back-btn" title="Back to CCTV Grid">
+                <svg viewBox="0 0 24 24"><path d="M19 12H5M12 19l-7-7 7-7"/></svg>
+                <span>CCTV Grid</span>
+            </a>
+            <div class="studio-title-block">
+                <svg class="studio-logo-icon" viewBox="0 0 24 24"><path d="m12 2 10 5-10 5L2 7l10-5z"/><path d="m2 17 10 5 10-5"/><path d="m2 12 10 5 10-5"/></svg>
+                <h1>Overlay Studio</h1>
+            </div>
+        </div>
+
+        <div class="studio-cam-selector">
+            <label for="cameraSelect">Target Camera:</label>
+            <select id="cameraSelect" class="studio-select"></select>
+        </div>
+
+        <div class="studio-header-controls">
+            <!-- Safe Margins Toggle -->
+            <button type="button" class="studio-tool-btn" id="toggleGuidesBtn" title="Toggle Title & Action Safe Margins (90% / 93%)">
+                <svg viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2" fill="none" stroke="currentColor" stroke-width="2"/><rect x="6" y="6" width="12" height="12" fill="none" stroke="currentColor" stroke-dasharray="2 2"/></svg>
+                <span>Safe Margins</span>
+            </button>
+
+            <!-- Background Feed Switcher -->
+            <div class="studio-bg-menu">
+                <button type="button" class="studio-tool-btn" id="bgFeedBtn" title="Change Background Feed">
+                    <svg viewBox="0 0 24 24"><path d="M23 7l-7 5 7 5V7z"/><rect x="1" y="5" width="15" height="14" rx="2"/></svg>
+                    <span>Camera Live</span>
+                </button>
+            </div>
+
+            <!-- Master Visible Toggle -->
+            <label class="studio-toggle-label" title="Enable or disable overlay output">
+                <input type="checkbox" id="overlayEnabledToggle" checked>
+                <span class="studio-switch-track"></span>
+                <span class="studio-switch-text">Visible</span>
+            </label>
+
+            <!-- Save Template Button -->
+            <button type="button" class="studio-tool-btn" id="saveTemplateBtn" title="Save this layout, styling, and text as a reusable template">
+                <svg viewBox="0 0 24 24"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/></svg>
+                <span>Save Template</span>
+            </button>
+
+            <!-- Save Overlay Button -->
+            <button type="button" class="btn btn-primary studio-save-btn" id="saveOverlayBtn" title="Save overlay settings directly to camera">
+                <svg viewBox="0 0 24 24"><path d="M20 6L9 17l-5-5"/></svg>
+                <span>Save Overlay</span>
+            </button>
+        </div>
+    </header>
+
+    <!-- Main Studio Split Workspace -->
+    <main class="studio-main">
+        <!-- Left Panel: Graphic Assets & vMix Library -->
+        <aside class="studio-panel studio-left-panel">
+            <div class="panel-tabs">
+                <button type="button" class="panel-tab active" data-tab="presets">vMix Presets</button>
+                <button type="button" class="panel-tab" data-tab="saved">Saved (<span id="savedTplCount">0</span>)</button>
+                <button type="button" class="panel-tab" data-tab="upload">Upload</button>
+                <button type="button" class="panel-tab" data-tab="active">Current</button>
+            </div>
+
+            <!-- Presets Tab Content -->
+            <div class="tab-pane active" id="tabPresets">
+                <div class="panel-search-bar">
+                    <input type="search" id="presetSearch" placeholder="Search 164 vMix titles (e.g. Lower Third, Blue)...">
+                </div>
+                <div class="preset-categories-chips" id="presetCategories"></div>
+                <div class="presets-gallery" id="presetsGallery">
+                    <div class="presets-empty-loading">Loading templates…</div>
+                </div>
+            </div>
+
+            <!-- Saved Templates Tab Content -->
+            <div class="tab-pane" id="tabSaved">
+                <div class="saved-templates-actions">
+                    <button type="button" class="btn btn-primary btn-block btn-sm" id="saveCurrentAsTemplateBtn">
+                        <svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>
+                        <span>Save Current as New Template</span>
+                    </button>
+                    <div class="saved-tpl-mini-row">
+                        <label class="import-tpl-label" title="Import template from JSON file">
+                            <input type="file" id="importTemplateInput" accept=".json" hidden>
+                            <span>⬆ Import JSON</span>
+                        </label>
+                    </div>
+                </div>
+                <div class="presets-gallery" id="savedTemplatesGallery">
+                    <div class="presets-empty-loading">No saved templates yet.<br>Click "Save Current as New Template" above.</div>
+                </div>
+            </div>
+
+            <!-- Upload Tab Content -->
+            <div class="tab-pane" id="tabUpload">
+                <div class="studio-drop-zone" id="editorDropZone">
+                    <svg class="drop-icon" viewBox="0 0 24 24"><path d="m12 2 10 5-10 5L2 7l10-5z"/><path d="m2 17 10 5 10-5"/><path d="m2 12 10 5 10-5"/></svg>
+                    <div class="drop-title">Drop your graphic file here</div>
+                    <div class="drop-sub">Supports <b>.gtzip</b> (vMix GT titles with editable text), PNG, JPG, SVG, WebP, GIF</div>
+                    <button type="button" class="btn btn-ghost" id="browseFileBtn">Browse computer…</button>
+                    <input type="file" id="editorFileInput" accept=".gtzip,.png,.jpg,.jpeg,.svg,.webp,.gif" hidden>
+                </div>
+            </div>
+
+            <!-- Current Graphic Tab Content -->
+            <div class="tab-pane" id="tabActive">
+                <div class="active-graphic-card">
+                    <div class="graphic-badge" id="activeGraphicType">GTZIP</div>
+                    <h3 class="graphic-filename" id="activeGraphicFilename">None selected</h3>
+                    <div class="graphic-meta-row">
+                        <span class="meta-label">Master Opacity:</span>
+                        <span class="meta-val" id="masterOpacityVal">100%</span>
+                    </div>
+                    <input type="range" id="masterOpacitySlider" min="0" max="100" value="100" step="5">
+
+                    <button type="button" class="btn btn-danger-ghost remove-graphic-btn" id="removeGraphicBtn">
+                        <svg viewBox="0 0 24 24"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
+                        <span>Remove Graphic Overlay</span>
+                    </button>
+                </div>
+            </div>
+        </aside>
+
+        <!-- Center Column: 16:9 Canvas Stage -->
+        <section class="studio-stage-area">
+            <div class="stage-toolbar">
+                <div class="stage-info-pill">
+                    <span class="canvas-res-label">1920 × 1080 Full HD (16:9)</span>
+                </div>
+                <div class="stage-zoom-controls">
+                    <button type="button" class="zoom-btn active" data-zoom="fit">Fit</button>
+                    <button type="button" class="zoom-btn" data-zoom="100">100%</button>
+                    <button type="button" class="zoom-btn" data-zoom="75">75%</button>
+                    <button type="button" class="zoom-btn" data-zoom="50">50%</button>
+                </div>
+            </div>
+
+            <div class="stage-viewport" id="stageViewport">
+                <!-- 16:9 Canvas Screen -->
+                <div class="stage-canvas" id="stageCanvas">
+                    <!-- Camera Background Feed / Snapshot -->
+                    <div class="canvas-cam-bg" id="canvasCamBg">
+                        <img id="camSnapshotImg" alt="" crossorigin="anonymous">
+                        <div class="canvas-test-pattern" id="canvasTestPattern" hidden>
+                            <div class="grid-backdrop"></div>
+                            <span class="test-label">Camera Stream Standby</span>
+                        </div>
+                    </div>
+
+                    <!-- SVG Graphic Overlay Layer -->
+                    <div class="canvas-overlay-layer" id="canvasOverlayLayer">
+                        <img id="liveOverlayImg" alt="" crossorigin="anonymous">
+                    </div>
+
+                    <!-- Interactive Drag Overlay (DOM text boxes for dragging) -->
+                    <div class="canvas-interactive-layer" id="canvasInteractiveLayer"></div>
+
+                    <!-- Broadcast Safe Margins Guide (Title 90% / Action 93%) -->
+                    <div class="canvas-guides" id="canvasGuides" hidden>
+                        <div class="guide-action-safe" title="Action Safe Margin (93%)"></div>
+                        <div class="guide-title-safe" title="Title Safe Margin (90%)"></div>
+                        <div class="guide-crosshair"></div>
+                    </div>
+
+                    <!-- Drag Position Tooltip -->
+                    <div class="drag-coord-tooltip" id="dragTooltip" hidden>X: 50% | Y: 90%</div>
+                </div>
+            </div>
+        </section>
+
+        <!-- Right Panel: Text Layers & Inspector -->
+        <aside class="studio-panel studio-right-panel">
+            <div class="panel-section-head">
+                <h2>Text Elements</h2>
+                <button type="button" class="btn btn-ghost btn-sm" id="addTextLayerBtn" title="Add a custom text element">
+                    <svg viewBox="0 0 24 24"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+                    <span>Add Text</span>
+                </button>
+            </div>
+
+            <!-- Detection Alert Banner -->
+            <div class="detection-alert" id="detectionAlert">
+                <div class="alert-icon">ℹ️</div>
+                <div class="alert-body">
+                    <strong id="detectionTitle">Checking text elements…</strong>
+                    <p id="detectionMsg">Detecting embedded text blocks in overlay graphic…</p>
+                </div>
+            </div>
+
+            <!-- Text Elements List -->
+            <div class="text-elements-list" id="textElementsList"></div>
+
+            <!-- Active Element Inspector -->
+            <div class="element-inspector" id="elementInspector" hidden>
+                <div class="inspector-header">
+                    <div class="inspector-title">
+                        <span class="element-type-tag" id="inspTypeTag">EMBEDDED</span>
+                        <h3 id="inspElementName">Title</h3>
+                    </div>
+                    <div class="inspector-header-actions">
+                        <button type="button" class="icon-btn-sm" id="inspDeleteBtn" title="Delete custom text layer" hidden>
+                            <svg viewBox="0 0 24 24"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/></svg>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Text Content Input -->
+                <div class="control-group">
+                    <label class="control-label" for="inspTextVal">Text Content</label>
+                    <textarea id="inspTextVal" rows="2" placeholder="Enter overlay text…"></textarea>
+                </div>
+
+                <!-- Typography & Font Controls -->
+                <div class="control-group">
+                    <label class="control-label">Font Family</label>
+                    <div class="font-picker-row">
+                        <select id="inspFontSelect" class="studio-select">
+                            <optgroup label="Broadcast & Lower Thirds">
+                                <option value="Bebas Neue">Bebas Neue (vMix Sports / Titles)</option>
+                                <option value="Gotham">Gotham / Montserrat (Standard Broadcast)</option>
+                                <option value="Montserrat">Montserrat (Clean Bold)</option>
+                                <option value="Oswald">Oswald (Condensed Headline)</option>
+                                <option value="Barlow Condensed">Barlow Condensed (Breaking News)</option>
+                                <option value="Anton">Anton (Impactful Headline)</option>
+                                <option value="Teko">Teko (Scoreboard Numbers / Tall)</option>
+                            </optgroup>
+                            <optgroup label="Modern Sans-Serif">
+                                <option value="Inter">Inter (Clean UI & Modern)</option>
+                                <option value="Roboto">Roboto (Neutral & Clear)</option>
+                                <option value="Roboto Condensed">Roboto Condensed</option>
+                                <option value="Poppins">Poppins (Geometric & Friendly)</option>
+                                <option value="Open Sans">Open Sans</option>
+                                <option value="Outfit">Outfit</option>
+                                <option value="Segoe UI">Segoe UI (Windows Native)</option>
+                                <option value="Arial" selected>Arial</option>
+                                <option value="Trebuchet MS">Trebuchet MS</option>
+                                <option value="Verdana">Verdana</option>
+                            </optgroup>
+                            <optgroup label="Heavy & Solid">
+                                <option value="Impact">Impact</option>
+                                <option value="Arial Black">Arial Black</option>
+                                <option value="Archivo Black">Archivo Black</option>
+                                <option value="Titillium Web">Titillium Web</option>
+                            </optgroup>
+                            <optgroup label="Classic & Editorial">
+                                <option value="Century Gothic">Century Gothic (vMix Classic)</option>
+                                <option value="Georgia">Georgia</option>
+                                <option value="Playfair Display">Playfair Display (Luxury / Ceremony)</option>
+                                <option value="Times New Roman">Times New Roman</option>
+                            </optgroup>
+                            <optgroup label="Monospace / Time & Data">
+                                <option value="JetBrains Mono">JetBrains Mono (Clocks & Numbers)</option>
+                                <option value="Roboto Mono">Roboto Mono</option>
+                                <option value="Consolas">Consolas</option>
+                                <option value="Courier New">Courier New</option>
+                            </optgroup>
+                            <option value="__custom__">Custom font name…</option>
+                        </select>
+                        <input type="text" id="inspCustomFont" placeholder="Font name…" hidden>
+                    </div>
+                </div>
+
+                <!-- Font Size & Formatting Row -->
+                <div class="control-row">
+                    <div class="control-col">
+                        <label class="control-label" for="inspFontSize">Font Size (<span id="inspFontSizeVal">48</span>px)</label>
+                        <div class="range-num-wrap">
+                            <input type="range" id="inspFontSize" min="12" max="180" value="48" step="1">
+                        </div>
+                    </div>
+                    <div class="control-col format-buttons">
+                        <label class="control-label">Style</label>
+                        <div class="btn-group">
+                            <button type="button" class="fmt-btn" id="inspBoldBtn" title="Bold"><b>B</b></button>
+                            <button type="button" class="fmt-btn" id="inspItalicBtn" title="Italic"><i>I</i></button>
+                            <button type="button" class="fmt-btn" id="inspUpperBtn" title="All Caps">TT</button>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Colors & Stroke -->
+                <div class="control-row">
+                    <div class="control-col">
+                        <label class="control-label">Text Color</label>
+                        <div class="color-picker-box">
+                            <input type="color" id="inspTextColor" value="#FFFFFF">
+                            <input type="text" id="inspTextColorHex" class="hex-input" value="#FFFFFF" maxlength="9">
+                        </div>
+                    </div>
+                    <div class="control-col">
+                        <label class="control-label">Outline Color</label>
+                        <div class="color-picker-box">
+                            <input type="color" id="inspStrokeColor" value="#000000">
+                            <input type="text" id="inspStrokeColorHex" class="hex-input" value="#000000" maxlength="9">
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Quick Broadcast Color Swatches -->
+                <div class="swatches-row" id="quickColorSwatches" title="Click swatch to set text/box color">
+                    <span class="swatches-label">Presets:</span>
+                    <button type="button" class="swatch-btn" data-color="#FFFFFF" title="White" style="background: #FFFFFF;"></button>
+                    <button type="button" class="swatch-btn" data-color="#000000" title="Black" style="background: #000000; border-color: rgba(255,255,255,0.4);"></button>
+                    <button type="button" class="swatch-btn" data-color="#2563EB" title="Studio Blue" style="background: #2563EB;"></button>
+                    <button type="button" class="swatch-btn" data-color="#0EA5E9" title="Sky Blue" style="background: #0EA5E9;"></button>
+                    <button type="button" class="swatch-btn" data-color="#EF4444" title="Alert Red" style="background: #EF4444;"></button>
+                    <button type="button" class="swatch-btn" data-color="#F59E0B" title="Amber / Gold" style="background: #F59E0B;"></button>
+                    <button type="button" class="swatch-btn" data-color="#10B981" title="Emerald Green" style="background: #10B981;"></button>
+                    <button type="button" class="swatch-btn" data-color="#8B5CF6" title="Royal Purple" style="background: #8B5CF6;"></button>
+                    <button type="button" class="swatch-btn" data-color="#06B6D4" title="Neon Cyan" style="background: #06B6D4;"></button>
+                    <button type="button" class="swatch-btn" data-color="#475569" title="Slate Gray" style="background: #475569;"></button>
+                </div>
+
+                <!-- Outline Width Slider -->
+                <div class="control-group">
+                    <label class="control-label" for="inspStrokeWidth">Outline Thickness (<span id="inspStrokeWidthVal">0</span>px)</label>
+                    <input type="range" id="inspStrokeWidth" min="0" max="16" value="0" step="1">
+                </div>
+
+                <!-- Background Banner / Pill -->
+                <div class="control-group bg-box-group">
+                    <div class="checkbox-row">
+                        <label class="custom-checkbox">
+                            <input type="checkbox" id="inspBgBoxCheck">
+                            <span>Background Banner Box</span>
+                        </label>
+                    </div>
+                    <div class="bg-box-controls" id="inspBgBoxControls" hidden>
+                        <div class="control-row">
+                            <div class="control-col">
+                                <label class="control-label">Box Color</label>
+                                <div class="color-picker-box">
+                                    <input type="color" id="inspBgColor" value="#000000">
+                                    <input type="text" id="inspBgColorHex" class="hex-input" value="#000000" maxlength="9">
+                                </div>
+                            </div>
+                            <div class="control-col">
+                                <label class="control-label">Corner Radius (<span id="inspBgRadiusVal">6</span>px)</label>
+                                <input type="range" id="inspBgRadius" min="0" max="30" value="6" step="1">
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Drop Shadow Checkbox -->
+                <div class="control-group">
+                    <label class="custom-checkbox">
+                        <input type="checkbox" id="inspShadowCheck" checked>
+                        <span>Drop Shadow</span>
+                    </label>
+                </div>
+
+                <!-- Position & Alignment Controls -->
+                <div class="control-group">
+                    <label class="control-label">Position Presets</label>
+                    <div class="preset-positions-grid">
+                        <button type="button" class="pos-preset-btn" data-pos="tl" title="Top Left">↖ TL</button>
+                        <button type="button" class="pos-preset-btn" data-pos="tc" title="Top Center">↑ TC</button>
+                        <button type="button" class="pos-preset-btn" data-pos="tr" title="Top Right">↗ TR</button>
+                        <button type="button" class="pos-preset-btn" data-pos="ml" title="Mid Left">← ML</button>
+                        <button type="button" class="pos-preset-btn" data-pos="mc" title="Center">· Center</button>
+                        <button type="button" class="pos-preset-btn" data-pos="mr" title="Mid Right">→ MR</button>
+                        <button type="button" class="pos-preset-btn active" data-pos="bl" title="Bottom Left (Lower Third)">↙ Lower-3rd</button>
+                        <button type="button" class="pos-preset-btn" data-pos="bc" title="Bottom Center">↓ Bottom</button>
+                        <button type="button" class="pos-preset-btn" data-pos="br" title="Bottom Right">↘ Lower-R</button>
+                    </div>
+                </div>
+
+                <!-- Alignment & Coordinates -->
+                <div class="control-row">
+                    <div class="control-col">
+                        <label class="control-label">Text Align</label>
+                        <div class="btn-group">
+                            <button type="button" class="fmt-btn" data-align="left" title="Left">Left</button>
+                            <button type="button" class="fmt-btn active" data-align="center" title="Center">Center</button>
+                            <button type="button" class="fmt-btn" data-align="right" title="Right">Right</button>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="control-row">
+                    <div class="control-col">
+                        <label class="control-label" for="inspPosX">X Position (<span id="inspPosXVal">50</span>%)</label>
+                        <input type="range" id="inspPosX" min="0" max="100" value="50" step="0.5">
+                    </div>
+                    <div class="control-col">
+                        <label class="control-label" for="inspPosY">Y Position (<span id="inspPosYVal">90</span>%)</label>
+                        <input type="range" id="inspPosY" min="0" max="100" value="90" step="0.5">
+                    </div>
+                </div>
+            </div>
+        </aside>
+    </main>
+
+    <!-- Save Template Modal Dialog -->
+    <div class="modal-backdrop" id="saveTemplateModal" hidden>
+        <div class="modal modal-sm" id="saveTemplateModalBox" style="max-width: 420px;">
+            <header class="modal-head">
+                <h2>Save Template</h2>
+                <button type="button" class="icon-btn" id="closeSaveTemplateModalBtn" title="Close">
+                    <svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg>
+                </button>
+            </header>
+            <form id="saveTemplateForm" class="modal-body" style="display: flex; flex-direction: column; gap: 14px; padding: 16px;">
+                <p style="font-size: 13px; color: var(--studio-text-muted); margin: 0; line-height: 1.4;">
+                    Save the current overlay design (fonts, colors, background boxes, outlines, and positions) as a reusable template.
+                </p>
+                <label class="control-group">
+                    <span class="control-label">Template Name</span>
+                    <input type="text" id="tplNameInput" required placeholder="e.g. Speaker Lower Third, Blue Banner" style="width: 100%;">
+                </label>
+                <label class="control-group">
+                    <span class="control-label">Category / Tag (Optional)</span>
+                    <input type="text" id="tplCategoryInput" placeholder="e.g. Lower Third, Scoreboard, Welcome" style="width: 100%;">
+                </label>
+                <div style="display: flex; justify-content: flex-end; gap: 8px; margin-top: 8px;">
+                    <button type="button" class="btn btn-ghost" id="cancelSaveTemplateBtn">Cancel</button>
+                    <button type="submit" class="btn btn-primary" id="confirmSaveTemplateBtn">Save Template</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- Studio Toast Notification -->
+    <div class="studio-toast" id="studioToast" hidden></div>
+
+    <script type="module" src="/overlay-editor.js?v=1.2"></script>
+</body>
+</html>

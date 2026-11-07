@@ -12,6 +12,19 @@
       "password": "dpapi:AQAAANCMnd8BFdERjHoAwE/Cl+sBAAAAv87ZyxGHaUmteBRJJTM1rQAAAAAUAAAAQwBhAG0AVgBpAGUAdwBlAHIAAAAQZgAAAAEAACAAAAACcs4/D8MHJCPn11PhZJtfTKJToacehsMm9GLZc4eeswAAAAAOgAAAAAIAACAAAAAw/LLtlUvKWSvl1FS9Cv5mNgUSl50fxWSMswhupF5awRAAAAAjIDhL0g4uJR5q/4nKjilPQAAAAMS3H2PvS0NWgGbRDZG1yeIYiQ+IhutQOCJPL78XtkygSY7VeidoFJRJSuS5zMFXkIPt31p7gL7h/LsBHNVbF4g=",
       "main_path": "stream1",
       "sub_path": "stream2"
+    },
+    {
+      "id": "63a0f3e2",
+      "name": "TapoC211BC89",
+      "group": "",
+      "brand": "tapo",
+      "host": "192.168.254.118",
+      "port": 554,
+      "onvif_port": 2020,
+      "username": "TapoC211BC89",
+      "password": "dpapi:AQAAANCMnd8BFdERjHoAwE/Cl+sBAAAAa9ckA7tSQUG8dnOz8apvLAAAAAAUAAAAQwBhAG0AVgBpAGUAdwBlAHIAAAAQZgAAAAEAACAAAADTXM7hiTLYlcaREGwqmFq9MKs7DIm+3AERfs2a7FcPLgAAAAAOgAAAAAIAACAAAAAF0etiioYuHNph2KDezn+OOoRsS8esSSb258rRceb+ShAAAAD2G9tIs2vKylXZMpt+AVtkQAAAABhCJTluVX0WahS3ZE8G2v9dh2wvgKnLZDDqAJV+F3cnsvHPORqeZj0huL1Dd3QpOJNwrxXytF/B32R3nF7708A=",
+      "main_path": "stream1",
+      "sub_path": "stream2"
     }
   ]
 }

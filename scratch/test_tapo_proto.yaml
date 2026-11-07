@@ -1,0 +1,9 @@
+
+api:
+  listen: "127.0.0.1:1985"
+log:
+  level: trace
+streams:
+  test_tapo_cloud1: tapo://%40NiaC_9206@192.168.254.117
+  test_tapo_cloud2: tapo://admin:%40NiaC_9206@192.168.254.117
+  test_tapo_cloud3: tapo://TapoC211C4E2:%40NiaC_9206@192.168.254.117

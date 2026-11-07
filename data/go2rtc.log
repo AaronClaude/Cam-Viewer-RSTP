@@ -236,3 +236,38 @@
 17:46:41.947 INF [api] listen addr=127.0.0.1:1984
 17:46:41.952 INF [webrtc] listen tcp addr=[::]:8555
 17:46:41.954 INF [webrtc] listen udp addr=192.168.254.144:8555
+18:18:45.567 INF go2rtc platform=windows/amd64 revision=b5948cf version=1.9.14
+18:18:45.567 INF config path="C:\\Users\\MCGI CAINTA\\Documents\\GitHub\\Cam-Viewer-RSTP\\data\\go2rtc.yaml"
+18:18:45.577 INF [api] listen addr=127.0.0.1:1984
+18:18:45.577 INF [webrtc] listen tcp addr=[::]:8555
+18:18:45.587 INF [webrtc] listen udp addr=192.168.254.127:8555
+18:33:02.682 INF go2rtc platform=windows/amd64 revision=b5948cf version=1.9.14
+18:33:02.682 INF config path="C:\\Users\\MCGI CAINTA\\Documents\\GitHub\\Cam-Viewer-RSTP\\data\\go2rtc.yaml"
+18:33:02.683 INF [api] listen addr=127.0.0.1:1984
+18:33:02.688 INF [webrtc] listen tcp addr=[::]:8555
+18:33:02.691 INF [webrtc] listen udp addr=192.168.254.127:8555
+21:06:16.972 INF go2rtc platform=windows/amd64 revision=b5948cf version=1.9.14
+21:06:16.972 INF config path="C:\\Users\\MCGI CAINTA\\Documents\\GitHub\\Cam-Viewer-RSTP\\data\\go2rtc.yaml"
+21:06:16.974 INF [api] listen addr=127.0.0.1:1984
+21:06:16.977 INF [webrtc] listen tcp addr=[::]:8555
+21:06:16.980 INF [webrtc] listen udp addr=192.168.254.127:8555
+21:26:03.854 INF go2rtc platform=windows/amd64 revision=b5948cf version=1.9.14
+21:26:03.854 INF config path="C:\\Users\\MCGI CAINTA\\Documents\\GitHub\\Cam-Viewer-RSTP\\data\\go2rtc.yaml"
+21:26:03.855 INF [api] listen addr=127.0.0.1:1984
+21:26:03.861 INF [webrtc] listen tcp addr=[::]:8555
+21:26:03.863 INF [webrtc] listen udp addr=192.168.254.127:8555
+21:26:27.920 INF go2rtc platform=windows/amd64 revision=b5948cf version=1.9.14
+21:26:27.921 INF config path="C:\\Users\\MCGI CAINTA\\Documents\\GitHub\\Cam-Viewer-RSTP\\data\\go2rtc.yaml"
+21:26:27.921 INF [api] listen addr=127.0.0.1:1984
+21:26:27.925 INF [webrtc] listen tcp addr=[::]:8555
+21:26:27.928 INF [webrtc] listen udp addr=192.168.254.127:8555
+21:30:17.276 INF go2rtc platform=windows/amd64 revision=b5948cf version=1.9.14
+21:30:17.276 INF config path="C:\\Users\\MCGI CAINTA\\Documents\\GitHub\\Cam-Viewer-RSTP\\data\\go2rtc.yaml"
+21:30:17.277 INF [api] listen addr=127.0.0.1:1984
+21:30:17.284 INF [webrtc] listen tcp addr=[::]:8555
+21:30:17.288 INF [webrtc] listen udp addr=192.168.254.127:8555
+21:30:35.904 INF go2rtc platform=windows/amd64 revision=b5948cf version=1.9.14
+21:30:35.904 INF config path="C:\\Users\\MCGI CAINTA\\Documents\\GitHub\\Cam-Viewer-RSTP\\data\\go2rtc.yaml"
+21:30:35.905 INF [api] listen addr=127.0.0.1:1984
+21:30:35.909 INF [webrtc] listen tcp addr=[::]:8555
+21:30:35.911 INF [webrtc] listen udp addr=192.168.254.127:8555

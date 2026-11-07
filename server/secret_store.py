@@ -21,27 +21,35 @@ if sys.platform == "win32":
     class _DATA_BLOB(ctypes.Structure):
         _fields_ = [("cbData", wintypes.DWORD), ("pbData", ctypes.POINTER(ctypes.c_char))]
 
+        def __init__(self, data: bytes | None = None):
+            super().__init__()
+            if data is not None:
+                self._buf = ctypes.create_string_buffer(data, len(data))
+                self.cbData = len(data)
+                self.pbData = ctypes.cast(self._buf, ctypes.POINTER(ctypes.c_char))
+            else:
+                self._buf = None
+                self.cbData = 0
+                self.pbData = None
+
     _crypt32 = ctypes.windll.crypt32
     _kernel32 = ctypes.windll.kernel32
-
-    def _blob(data: bytes) -> _DATA_BLOB:
-        buf = ctypes.create_string_buffer(data, len(data))
-        return _DATA_BLOB(len(data), ctypes.cast(buf, ctypes.POINTER(ctypes.c_char)))
 
     def _take(blob: _DATA_BLOB) -> bytes:
         try:
             return ctypes.string_at(blob.pbData, blob.cbData)
         finally:
-            _kernel32.LocalFree(blob.pbData)
+            if blob.pbData:
+                _kernel32.LocalFree(blob.pbData)
 
     def _protect(data: bytes) -> bytes:
-        src, out = _blob(data), _DATA_BLOB()
+        src, out = _DATA_BLOB(data), _DATA_BLOB()
         if not _crypt32.CryptProtectData(ctypes.byref(src), "CamViewer", None, None, None, 0, ctypes.byref(out)):
             raise OSError("CryptProtectData failed")
         return _take(out)
 
     def _unprotect(data: bytes) -> bytes:
-        src, out = _blob(data), _DATA_BLOB()
+        src, out = _DATA_BLOB(data), _DATA_BLOB()
         if not _crypt32.CryptUnprotectData(ctypes.byref(src), None, None, None, None, 0, ctypes.byref(out)):
             raise OSError("CryptUnprotectData failed")
         return _take(out)

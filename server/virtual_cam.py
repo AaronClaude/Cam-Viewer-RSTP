@@ -8,8 +8,10 @@
 - Feeds live CCTV frames when Dual Monitor is open, and seamlessly displays a crisp branded
   standby screen when idle so Zoom never drops or disables the camera source.
 """
+import atexit
 import io
 import logging
+import queue
 import sys
 import threading
 import time
@@ -34,13 +36,13 @@ LEGACY_INSTANCE_KEY = (
 
 
 def ensure_virtual_camera_registered() -> str:
-    """Register 'CamViewer' in DirectShow Video Capture category if OBS Virtual Camera is present."""
+    """Register temporary 'CamViewer' alias in HKCU if OBS Virtual Camera is installed."""
     if sys.platform != "win32":
         return "CamViewer"
     try:
         import winreg
-        registered = False
         clsid_key_path = rf"SOFTWARE\Classes\CLSID\{OBS_CLSID}"
+        found_hklm = False
 
         for view in (winreg.KEY_WOW64_64KEY, winreg.KEY_WOW64_32KEY):
             # Clean up legacy test key if present
@@ -49,7 +51,7 @@ def ensure_virtual_camera_registered() -> str:
             except OSError:
                 pass
 
-            # Read FilterData and CLSID from HKLM if present
+            # Only proceed if OBS Virtual Camera is actually installed in HKLM
             clsid = OBS_CLSID
             fdata = None
             ftype = winreg.REG_BINARY
@@ -57,45 +59,71 @@ def ensure_virtual_camera_registered() -> str:
                 with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, OBS_INSTANCE_KEY, 0, winreg.KEY_READ | view) as src:
                     clsid, _ = winreg.QueryValueEx(src, "CLSID")
                     fdata, ftype = winreg.QueryValueEx(src, "FilterData")
+                    found_hklm = True
             except OSError:
-                pass
+                continue
 
-            # 1. Register under HKCU DirectShow Video Input Device Category
-            try:
-                with winreg.CreateKeyEx(
-                    winreg.HKEY_CURRENT_USER, OBS_INSTANCE_KEY, 0, winreg.KEY_WRITE | view
-                ) as dst:
-                    winreg.SetValueEx(dst, "CLSID", 0, winreg.REG_SZ, clsid)
-                    winreg.SetValueEx(dst, "FriendlyName", 0, winreg.REG_SZ, "CamViewer")
-                    if fdata is not None:
-                        winreg.SetValueEx(dst, "FilterData", 0, ftype, fdata)
-                registered = True
-            except OSError as e:
-                log.debug("HKCU view %s instance register failed: %s", view, e)
+            if found_hklm:
+                # 1. Register temporary alias under HKCU DirectShow Video Input Device Category
+                try:
+                    with winreg.CreateKeyEx(
+                        winreg.HKEY_CURRENT_USER, OBS_INSTANCE_KEY, 0, winreg.KEY_WRITE | view
+                    ) as dst:
+                        winreg.SetValueEx(dst, "CLSID", 0, winreg.REG_SZ, clsid)
+                        winreg.SetValueEx(dst, "FriendlyName", 0, winreg.REG_SZ, "CamViewer")
+                        if fdata is not None:
+                            winreg.SetValueEx(dst, "FilterData", 0, ftype, fdata)
+                except OSError as e:
+                    log.debug("HKCU view %s instance register failed: %s", view, e)
 
-            # 2. Register FriendlyName under HKCU CLSID root
-            try:
-                with winreg.CreateKeyEx(
-                    winreg.HKEY_CURRENT_USER, clsid_key_path, 0, winreg.KEY_WRITE | view
-                ) as dst_clsid:
-                    winreg.SetValueEx(dst_clsid, "", 0, winreg.REG_SZ, "CamViewer")
-            except OSError as e:
-                log.debug("HKCU view %s clsid register failed: %s", view, e)
-
-            # 3. Attempt HKLM write (if running elevated / admin)
-            try:
-                with winreg.OpenKey(
-                    winreg.HKEY_LOCAL_MACHINE, OBS_INSTANCE_KEY, 0, winreg.KEY_WRITE | view
-                ) as dst_hklm:
-                    winreg.SetValueEx(dst_hklm, "FriendlyName", 0, winreg.REG_SZ, "CamViewer")
-                with winreg.OpenKey(
-                    winreg.HKEY_LOCAL_MACHINE, clsid_key_path, 0, winreg.KEY_WRITE | view
-                ) as dst_hklm_clsid:
-                    winreg.SetValueEx(dst_hklm_clsid, "", 0, winreg.REG_SZ, "CamViewer")
-            except OSError:
-                pass
+                # 2. Register FriendlyName under HKCU CLSID root
+                try:
+                    with winreg.CreateKeyEx(
+                        winreg.HKEY_CURRENT_USER, clsid_key_path, 0, winreg.KEY_WRITE | view
+                    ) as dst_clsid:
+                        winreg.SetValueEx(dst_clsid, "", 0, winreg.REG_SZ, "CamViewer")
+                except OSError as e:
+                    log.debug("HKCU view %s clsid register failed: %s", view, e)
 
         # Broadcast WM_DEVICECHANGE so running apps (Zoom, Teams, Meet) reload camera lists
+        if found_hklm:
+            try:
+                import ctypes
+                HWND_BROADCAST = 0xFFFF
+                WM_DEVICECHANGE = 0x0219
+                DBT_DEVNODES_CHANGED = 0x0007
+                ctypes.windll.user32.SendMessageTimeoutW(
+                    HWND_BROADCAST, WM_DEVICECHANGE, DBT_DEVNODES_CHANGED, 0, 2, 500, ctypes.byref(ctypes.c_ulong())
+                )
+            except Exception:
+                pass
+            return "CamViewer"
+    except Exception as e:
+        log.debug("Could not register CamViewer alias: %s", e)
+    return "OBS Virtual Camera"
+
+
+def restore_virtual_camera_registered():
+    """Clean up HKCU override on exit so the original OBS Virtual Camera name is restored."""
+    if sys.platform != "win32":
+        return
+    try:
+        import winreg
+        clsid_key_path = rf"SOFTWARE\Classes\CLSID\{OBS_CLSID}"
+        for view in (winreg.KEY_WOW64_64KEY, winreg.KEY_WOW64_32KEY):
+            try:
+                winreg.DeleteKeyEx(winreg.HKEY_CURRENT_USER, OBS_INSTANCE_KEY, view, 0)
+            except OSError:
+                pass
+            try:
+                winreg.DeleteKeyEx(winreg.HKEY_CURRENT_USER, clsid_key_path, view, 0)
+            except OSError:
+                pass
+            try:
+                winreg.DeleteKeyEx(winreg.HKEY_CURRENT_USER, LEGACY_INSTANCE_KEY, view, 0)
+            except OSError:
+                pass
+
         try:
             import ctypes
             HWND_BROADCAST = 0xFFFF
@@ -106,12 +134,12 @@ def ensure_virtual_camera_registered() -> str:
             )
         except Exception:
             pass
-
-        if registered:
-            return "CamViewer"
     except Exception as e:
-        log.debug("Could not register CamViewer alias: %s", e)
-    return "CamViewer"
+        log.debug("Could not restore virtual camera registry: %s", e)
+
+
+if sys.platform == "win32":
+    atexit.register(restore_virtual_camera_registered)
 
 
 def _make_standby_frame(
@@ -164,9 +192,11 @@ class VirtualCameraOutput:
         self._last_frame_ts: float = 0.0
         self._stop_event = threading.Event()
         self._thread: threading.Thread | None = None
+        self._decode_thread: threading.Thread | None = None
+        self._queue: queue.Queue = queue.Queue(maxsize=1)
 
     def start(self, camera_name: str = "") -> dict:
-        """Start the background streaming thread if not running."""
+        """Start the background streaming and decode threads if not running."""
         if camera_name:
             self.camera_title = camera_name
         if self.active and self._thread and self._thread.is_alive():
@@ -182,6 +212,10 @@ class VirtualCameraOutput:
                     "Open Dual Monitor in CamViewer to stream live video",
                 )
 
+        if not self._decode_thread or not self._decode_thread.is_alive():
+            self._decode_thread = threading.Thread(target=self._decode_loop, daemon=True)
+            self._decode_thread.start()
+
         ready_event = threading.Event()
         self._thread = threading.Thread(target=self._run_loop, args=(ready_event,), daemon=True)
         self._thread.start()
@@ -193,6 +227,8 @@ class VirtualCameraOutput:
         self._stop_event.set()
         if self._thread and self._thread.is_alive():
             self._thread.join(timeout=2.0)
+        if self._decode_thread and self._decode_thread.is_alive():
+            self._decode_thread.join(timeout=1.0)
         self.active = False
         self._last_frame_ts = 0.0
         return self.status()
@@ -207,19 +243,42 @@ class VirtualCameraOutput:
             )
             self._last_frame_ts = 0.0
 
-    def update_jpeg_frame(self, jpeg_bytes: bytes):
-        """Decode a JPEG frame from Dual Monitor / Main UI and store it as the latest RGB frame."""
+    def push_jpeg_frame(self, jpeg_bytes: bytes):
+        """Non-blocking: pushes raw JPEG bytes into a size-1 queue for asynchronous worker decoding."""
         try:
-            with Image.open(io.BytesIO(jpeg_bytes)) as im:
-                rgb = im.convert("RGB")
-                if rgb.size != (VCAM_WIDTH, VCAM_HEIGHT):
-                    rgb = rgb.resize((VCAM_WIDTH, VCAM_HEIGHT), Image.Resampling.BILINEAR)
-                arr = np.asarray(rgb, dtype=np.uint8)
-            with self._lock:
-                self._latest_frame = arr
-                self._last_frame_ts = time.monotonic()
-        except Exception as e:
-            log.debug("Failed to decode virtual camera frame: %s", e)
+            self._queue.put_nowait(jpeg_bytes)
+        except queue.Full:
+            try:
+                self._queue.get_nowait()
+            except queue.Empty:
+                pass
+            try:
+                self._queue.put_nowait(jpeg_bytes)
+            except queue.Full:
+                pass
+
+    def update_jpeg_frame(self, jpeg_bytes: bytes):
+        """Backward-compatible alias for push_jpeg_frame."""
+        self.push_jpeg_frame(jpeg_bytes)
+
+    def _decode_loop(self):
+        """Background thread: consumes raw JPEG bytes, decodes, resizes, and updates latest frame."""
+        while not self._stop_event.is_set():
+            try:
+                jpeg_bytes = self._queue.get(timeout=0.2)
+            except queue.Empty:
+                continue
+            try:
+                with Image.open(io.BytesIO(jpeg_bytes)) as im:
+                    rgb = im.convert("RGB")
+                    if rgb.size != (VCAM_WIDTH, VCAM_HEIGHT):
+                        rgb = rgb.resize((VCAM_WIDTH, VCAM_HEIGHT), Image.Resampling.BILINEAR)
+                    arr = np.asarray(rgb, dtype=np.uint8)
+                with self._lock:
+                    self._latest_frame = arr
+                    self._last_frame_ts = time.monotonic()
+            except Exception as e:
+                log.debug("Failed to decode virtual camera frame: %s", e)
 
     def set_camera_title(self, camera_name: str):
         self.camera_title = camera_name or "CamViewer Camera"

@@ -48,14 +48,6 @@ class CamPlayer extends VideoRTC {
             }
         });
 
-        // Ensure newly decoded frames are continuously presented to DirectX/OBS/vMix
-        if ('requestVideoFrameCallback' in this.video) {
-            const onFrame = () => {
-                if (this.video) this.video.requestVideoFrameCallback(onFrame);
-            };
-            this.video.requestVideoFrameCallback(onFrame);
-        }
-
         this.video.addEventListener('playing', () => this._emit('playing'));
         this.video.addEventListener('waiting', () => this._emit('buffering'));
         this.video.addEventListener('loadedmetadata', () => this._emit(this.state));
