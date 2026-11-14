@@ -53,6 +53,7 @@ const ICON = {
     x: '<svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg>',
     ptz: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m12 6 2.5 2.5h-5L12 6zM12 18l2.5-2.5h-5L12 18zM6 12l2.5-2.5v5L6 12zM18 12l-2.5-2.5v5L18 12z"/><circle cx="12" cy="12" r="1.5"/></svg>',
     zoomIn: '<svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.35-4.35M11 8v6M8 11h6"/></svg>',
+    reboot: '<svg viewBox="0 0 24 24"><path d="M18.36 6.64a9 9 0 1 1-12.73 0"/><line x1="12" y1="2" x2="12" y2="12"/></svg>',
     zoomOut: '<svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.35-4.35M8 11h6"/></svg>',
     overlay: '<svg viewBox="0 0 24 24"><path d="m12 2 10 5-10 5L2 7l10-5z"/><path d="m2 17 10 5 10-5"/><path d="m2 12 10 5 10-5"/></svg>',
 };
@@ -226,6 +227,7 @@ function createTile(cam, {quality = 'hd', single = false} = {}) {
                     <button class="ctrl" data-act="zoom-out" title="Zoom Out (−)">${ICON.zoomOut}</button>
                     <button class="ctrl zoom-reset-ctrl" data-act="zoom-reset" title="Reset Zoom to 1.0× (0)" hidden><span class="zoom-level-text">1.0×</span></button>
                     <button class="ctrl ${ovlActive ? 'has-overlay' : ''}" data-act="overlay" title="Camera Overlay (GTZIP / Image) (L)">${ICON.overlay}</button>
+                    <button class="ctrl" data-act="reboot" title="Reboot camera (ONVIF)">${ICON.reboot}</button>
                     ${single ? `
                     <button class="ctrl" data-act="mute" title="Mute / unmute (M)">${state.muted ? ICON.mute : ICON.sound}</button>
                     ${cam.streams.sd ? `<button class="ctrl" data-act="quality" title="Toggle HD / SD (H)">${quality.toUpperCase()}</button>` : ''}
@@ -345,6 +347,7 @@ function renderTileState(tile, cam, s, message = '') {
                 <div class="msg">${esc(msg || 'The stream could not be started.')}</div>
                 <div class="actions">
                     <button class="btn btn-ghost" data-act="retry">Retry</button>
+                    <button class="btn btn-ghost" data-act="reboot">Reboot</button>
                     <button class="btn btn-ghost" data-act="edit">Edit camera</button>
                 </div>
             </div>`;
@@ -890,6 +893,7 @@ el.stage.addEventListener('click', e => {
             case 'snap': snapshot(tile); break;
             case 'full': toggleFullscreen(tile); break;
             case 'edit': openModal(cam); break;
+            case 'reboot': rebootCamera(cam); break;
             case 'retry': attachPlayer(tile, cam, tile.dataset.quality, { force: true }); break;
             case 'add': openModal(); break;
             case 'prev': changePage(-1); break;
@@ -1358,7 +1362,7 @@ const form = {
     user: $('#f_user'), pass: $('#f_pass'),
     pwClear: $('#pwClear'),
     main: $('#f_main'), sub: $('#f_sub'), hint: $('#brandHint'),
-    result: $('#testResult'), test: $('#testBtn'), save: $('#saveBtn'), del: $('#deleteBtn'),
+    result: $('#testResult'), test: $('#testBtn'), save: $('#saveBtn'), del: $('#deleteBtn'), reboot: $('#rebootBtn'),
     brand: 'tapo', editing: null, clearPass: false,
 };
 
@@ -1385,6 +1389,7 @@ function openModal(cam = null) {
     form.title.textContent = cam ? `Edit ${cam.name}` : 'Add camera';
     form.save.textContent = cam ? 'Save changes' : 'Save camera';
     form.del.hidden = !cam;
+    form.reboot.hidden = !cam;
     const ovlBtn = $('#camModalOverlayBtn');
     if (ovlBtn) {
         ovlBtn.hidden = !cam;
@@ -1572,6 +1577,35 @@ form.el.addEventListener('submit', async e => {
         showResult('bad', 'Could not save', err.message);
     } finally {
         form.save.disabled = false;
+    }
+});
+
+async function rebootCamera(cam) {
+    if (!cam || !confirm(`Reboot “${cam.name}”? The stream will drop for ~30–60 seconds.`)) return false;
+    toast(`Sending reboot command to ${esc(cam.name)}…`);
+    try {
+        await api(`/api/cameras/${cam.id}/reboot`, {method: 'POST'});
+        toast(`${esc(cam.name)} is rebooting`);
+        await refresh();
+        renderSidebar();
+        renderStage();
+        sendStateToMonitor();
+        return true;
+    } catch (err) {
+        toast(`Reboot failed: ${esc(err.message)}`, true);
+        return false;
+    }
+}
+
+form.reboot.addEventListener('click', async () => {
+    const cam = form.editing;
+    if (!cam) return;
+    form.reboot.disabled = true;
+    try {
+        const ok = await rebootCamera(cam);
+        if (ok) closeModals();
+    } finally {
+        form.reboot.disabled = false;
     }
 });
 

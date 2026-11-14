@@ -4,6 +4,7 @@ import base64
 import datetime
 import hashlib
 import os
+import re
 import xml.sax.saxutils
 from aiohttp import ClientSession, ClientTimeout
 
@@ -179,4 +180,44 @@ async def verify_credentials(host: str, user: str, pwd: str, port: int = 2020, t
     except Exception:
         pass
     return False
+
+
+async def reboot_device(host: str, user: str, pwd: str, port: int = 2020, timeout: float = 4.0) -> tuple[bool, str]:
+    """Send an ONVIF SystemReboot command to the camera's device service."""
+    if not host or not user or not pwd:
+        return False, "Host, username, and password are required for ONVIF reboot."
+
+    h = f"[{host}]" if ":" in host and not host.startswith("[") else host
+    endpoints = ["/onvif/device_service", "/onvif/service"]
+    body = '<SystemReboot xmlns="http://www.onvif.org/ver10/device/wsdl"/>'
+    last_err = "Camera ONVIF service did not respond."
+
+    try:
+        data = _build_envelope(user, pwd, body)
+        headers = {"Content-Type": "application/soap+xml; charset=utf-8"}
+        async with ClientSession(timeout=ClientTimeout(total=timeout, sock_connect=2.0, sock_read=3.0)) as session:
+            for ep in endpoints:
+                url = f"http://{h}:{port}{ep}"
+                try:
+                    async with session.post(url, data=data, headers=headers) as resp:
+                        text = await resp.text(errors="replace")
+                        if resp.status == 200:
+                            if not re.search(r"<(?:\w+:)?Fault\b", text, re.IGNORECASE):
+                                clear_cache(host, port)
+                                m = re.search(r"<(?:\w+:)?Message[^>]*>([^<]+)</(?:\w+:)?Message>", text, re.IGNORECASE)
+                                msg = m.group(1).strip() if m else "Reboot command accepted."
+                                return True, msg
+                            m = re.search(r"<(?:\w+:)?Text[^>]*>([^<]+)</(?:\w+:)?Text>", text, re.IGNORECASE)
+                            last_err = m.group(1).strip() if m else "Camera returned a SOAP fault for SystemReboot."
+                        elif resp.status in (401, 403):
+                            last_err = f"Camera ONVIF rejected credentials (HTTP {resp.status})."
+                        else:
+                            m = re.search(r"<(?:\w+:)?Text[^>]*>([^<]+)</(?:\w+:)?Text>", text, re.IGNORECASE)
+                            last_err = m.group(1).strip() if m else f"ONVIF SystemReboot failed (HTTP {resp.status})."
+                except Exception as exc:
+                    last_err = f"Could not reach ONVIF port {port}: {exc}"
+    except Exception as exc:
+        last_err = f"Failed to send ONVIF reboot request: {exc}"
+
+    return False, last_err
 

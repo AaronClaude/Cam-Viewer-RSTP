@@ -623,6 +623,36 @@ async def camera_ptz(request):
     return web.json_response({"ok": ok})
 
 
+@routes.post("/api/cameras/{id}/reboot")
+async def camera_reboot(request):
+    """Trigger an ONVIF SystemReboot on the camera and reset its go2rtc streams."""
+    app = request.app
+    store: CameraStore = app["store"]
+    cam = store.get(request.match_info["id"])
+    if not cam:
+        raise web.HTTPNotFound(text="Camera not found.")
+
+    host = cam.get("host") or ""
+    user = cam.get("username") or ""
+    pwd = secret_store.decrypt(cam.get("password") or "")
+    onvif_port = int(cam.get("onvif_port") or 2020)
+
+    if not user or not pwd:
+        raise web.HTTPBadRequest(text="Camera username and password are required for ONVIF reboot.")
+
+    ok, msg = await onvif_ptz.reboot_device(host, user, pwd, port=onvif_port)
+    if not ok:
+        raise web.HTTPBadGateway(text=msg)
+
+    # Clear active go2rtc relay sessions so they reconnect cleanly once the camera boots back up
+    for name, src in stream_sources(cam).items():
+        await app["go2rtc"].delete_stream(name)
+        await app["go2rtc"].put_stream(name, src)
+
+    app["status"][cam["id"]] = {"status": "offline", "message": "Rebooting camera…"}
+    return web.json_response({"ok": True, "message": msg})
+
+
 # --------------------------------------------------------------------------- overlays
 
 @routes.get("/api/overlays/presets")
