@@ -101,6 +101,9 @@ function toast(msg, kind = '') {
 
 /* ================================================================ sidebar */
 function renderSidebar() {
+    const resetBtn = $('#resetCamsBtn');
+    if (resetBtn) resetBtn.hidden = state.cameras.length === 0;
+
     const q = state.filter.toLowerCase();
     const cams = state.cameras.filter(c =>
         !q || c.name.toLowerCase().includes(q) || c.host.includes(q) || (c.group || '').toLowerCase().includes(q));
@@ -238,12 +241,17 @@ function createTile(cam, {quality = 'hd', single = false} = {}) {
     return tile;
 }
 
-function attachPlayer(tile, cam, quality) {
+function attachPlayer(tile, cam, quality, { force = false } = {}) {
     const old = $('cam-player', tile);
     if (old) old.destroy();
     if (tile._connectTimer) clearTimeout(tile._connectTimer);
     tile.classList.remove('playing');
     tile.dataset.quality = quality;
+
+    if (cam.needs_password || (!force && cam.status?.status === 'auth')) {
+        renderTileState(tile, cam, 'error');
+        return;
+    }
 
     const thumb = thumbOf(cam.id);
     tile.style.background = thumb
@@ -887,7 +895,7 @@ el.stage.addEventListener('click', e => {
             case 'snap': snapshot(tile); break;
             case 'full': toggleFullscreen(tile); break;
             case 'edit': openModal(cam); break;
-            case 'retry': attachPlayer(tile, cam, tile.dataset.quality); break;
+            case 'retry': attachPlayer(tile, cam, tile.dataset.quality, { force: true }); break;
             case 'add': openModal(); break;
             case 'prev': changePage(-1); break;
             case 'next': changePage(1); break;
@@ -1323,6 +1331,27 @@ $('#layoutSwitch').addEventListener('click', e => {
 $('#tourBtn').addEventListener('click', toggleTour);
 $('#dualMonitorBtn')?.addEventListener('click', openDualMonitor);
 $('#addBtn').addEventListener('click', () => openModal());
+$('#resetCamsBtn')?.addEventListener('click', async () => {
+    if (!state.cameras.length) return;
+    if (!confirm('Reset all saved cameras and credentials? This clears your local camera list so you can add cameras fresh.')) return;
+    try {
+        await api('/api/cameras', { method: 'DELETE' });
+        for (const k of Object.keys(localStorage)) {
+            if (k.startsWith('cv_thumb_')) localStorage.removeItem(k);
+        }
+        localStorage.removeItem('cv_zoom_state');
+        state.selectedId = null;
+        store.set('selected', '');
+        await refresh();
+        renderStage();
+        renderSidebar();
+        updateHeader();
+        sendStateToMonitor(true, { syncZoom: true });
+        toast('All cameras and saved logins cleared', 'ok');
+    } catch (err) {
+        toast(`Reset failed: ${err.message}`, 'bad');
+    }
+});
 $('#helpBtn').addEventListener('click', () => { $('#helpModal').hidden = false; });
 $('#menuBtn').addEventListener('click', () => el.app.classList.toggle('menu-open'));
 
@@ -1381,7 +1410,12 @@ function openModal(cam = null) {
         form.port.value = cam.port;
         form.onvifPort.value = cam.onvif_port || 2020;
         form.user.value = cam.username;
-        form.pass.placeholder = cam.has_password ? 'Saved — leave blank to keep' : '••••••••';
+        form.pass.placeholder = cam.needs_password
+            ? 'Enter password (saved on another PC)'
+            : (cam.has_password ? 'Saved — leave blank to keep' : '••••••••');
+        if (cam.needs_password) {
+            showResult('warn', 'Password needed on this PC', 'Saved credentials came from another computer. Re-enter the password or use Reset.');
+        }
         setBrand(cam.brand, {fillPaths: false});
         form.main.value = cam.main_path;
         form.sub.value = cam.sub_path;

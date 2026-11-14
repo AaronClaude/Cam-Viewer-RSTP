@@ -195,8 +195,16 @@ def stream_names(cam: dict) -> dict:
     return names
 
 
+def has_unreadable_password(cam: dict) -> bool:
+    """True if a stored password exists but cannot be decrypted on this machine/user."""
+    raw = cam.get("password", "")
+    return bool(raw) and not secret_store.decrypt(raw)
+
+
 def stream_sources(cam: dict) -> dict:
     """Map go2rtc stream name -> RTSP source URL (with credentials)."""
+    if has_unreadable_password(cam):
+        return {}
     pwd = secret_store.decrypt(cam.get("password", ""))
     out = {}
     names = stream_names(cam)
@@ -224,6 +232,7 @@ def public_camera(cam: dict, status: dict) -> dict:
         "onvif_port": cam.get("onvif_port", 2020),
         "username": cam.get("username", ""),
         "has_password": bool(secret_store.decrypt(cam.get("password", ""))),
+        "needs_password": has_unreadable_password(cam),
         "main_path": cam["main_path"],
         "sub_path": cam.get("sub_path", ""),
         "streams": stream_names(cam),
@@ -462,9 +471,10 @@ async def add_camera(request):
     cam = clean_camera_input(await request.json())
     app["store"].cameras.append(cam)
     app["store"].save()
-    for name, src in stream_sources(cam).items():
-        await app["go2rtc"].put_stream(name, src)
     await refresh_status(app, cam, full=True)
+    if app["status"].get(cam["id"], {}).get("status") != "auth":
+        for name, src in stream_sources(cam).items():
+            await app["go2rtc"].put_stream(name, src)
     return web.json_response(public_camera(cam, app["status"]), status=201)
 
 
@@ -482,26 +492,14 @@ async def update_camera(request):
         await app["go2rtc"].delete_stream(name)
     store.cameras[store.cameras.index(old)] = cam
     store.save()
-    for name, src in stream_sources(cam).items():
-        await app["go2rtc"].put_stream(name, src)
     await refresh_status(app, cam, full=True)
+    if app["status"].get(cam["id"], {}).get("status") != "auth":
+        for name, src in stream_sources(cam).items():
+            await app["go2rtc"].put_stream(name, src)
     return web.json_response(public_camera(cam, app["status"]))
 
 
-@routes.delete("/api/cameras/{id}")
-async def delete_camera(request):
-    app = request.app
-    store: CameraStore = app["store"]
-    cam = store.get(request.match_info["id"])
-    if not cam:
-        raise web.HTTPNotFound(text="Camera not found.")
-    for name in stream_names(cam).values():
-        await app["go2rtc"].delete_stream(name)
-    store.cameras.remove(cam)
-    store.save()
-    app["status"].pop(cam["id"], None)
-
-    # Clean up any saved overlay files for this camera
+def _cleanup_camera_overlays(cam: dict):
     ovl = cam.get("overlay")
     if ovl and ovl.get("file_path"):
         target_path = OVERLAYS_DIR / ovl["file_path"]
@@ -516,13 +514,37 @@ async def delete_camera(request):
                 f.unlink(missing_ok=True)
     except Exception:
         pass
-    try:
-        for f in OVERLAYS_DIR.glob(f"{cam['id']}_*"):
-            if f.is_file():
-                f.unlink(missing_ok=True)
-    except Exception:
-        pass
 
+
+@routes.delete("/api/cameras")
+async def reset_cameras(request):
+    """Clear all saved cameras, streams, and status to start fresh."""
+    app = request.app
+    store: CameraStore = app["store"]
+    for cam in list(store.cameras):
+        for name in stream_names(cam).values():
+            await app["go2rtc"].delete_stream(name)
+        onvif_ptz.clear_cache(cam.get("host", ""), int(cam.get("onvif_port", 2020)))
+        _cleanup_camera_overlays(cam)
+    store.cameras.clear()
+    store.save()
+    app["status"].clear()
+    return web.json_response({"ok": True})
+
+
+@routes.delete("/api/cameras/{id}")
+async def delete_camera(request):
+    app = request.app
+    store: CameraStore = app["store"]
+    cam = store.get(request.match_info["id"])
+    if not cam:
+        raise web.HTTPNotFound(text="Camera not found.")
+    for name in stream_names(cam).values():
+        await app["go2rtc"].delete_stream(name)
+    store.cameras.remove(cam)
+    store.save()
+    app["status"].pop(cam["id"], None)
+    _cleanup_camera_overlays(cam)
     return web.json_response({"ok": True})
 
 
@@ -546,6 +568,11 @@ async def test_connection(request):
     body = await request.json()
     existing = request.app["store"].get(body.get("id", "")) if body.get("id") else None
     cam = clean_camera_input(body, existing)
+    if has_unreadable_password(cam):
+        return web.json_response({
+            "status": "auth",
+            "message": "Saved password is from another PC — please enter your camera password.",
+        })
     pwd = secret_store.decrypt(cam["password"])
     result = await rtsp_probe.probe(cam["host"], cam["port"], cam["main_path"], cam["username"], pwd)
     if result.get("status") == "auth":
@@ -1146,12 +1173,18 @@ async def diagnose_auth_failure(cam: dict, pwd: str, default_msg: str = "Wrong u
         onvif_ok = False
 
     if onvif_ok:
-        return "Credentials verified on camera (ONVIF OK), but RTSP streaming was rejected. The camera may have reached its stream limit or need a reboot."
+        return "Credentials verified on camera (ONVIF OK), but RTSP was rejected. The camera may have temporarily locked this PC's IP after earlier failed logins (wait a few minutes or reboot the camera) or reached its stream limit."
     return "Wrong username or password. Please verify your camera account username and password in camera settings."
 
 
 async def refresh_status(app, cam: dict, full: bool = False):
     status = app["status"]
+    if has_unreadable_password(cam):
+        status[cam["id"]] = {
+            "status": "auth",
+            "message": "Saved password could not be decrypted on this PC — click Edit to re-enter it or Reset.",
+        }
+        return
     prev = status.get(cam["id"], {}).get("status")
     if not full:
         alive = await rtsp_probe.tcp_alive(cam["host"], cam["port"])
@@ -1162,10 +1195,11 @@ async def refresh_status(app, cam: dict, full: bool = False):
             return
     pwd = secret_store.decrypt(cam.get("password", ""))
     res = await rtsp_probe.probe(cam["host"], cam["port"], cam["main_path"], cam["username"], pwd)
-    if cam.get("password") and not pwd and res.get("status") == "auth":
-        res["message"] = "Saved password could not be decrypted on this PC — please re-enter it."
-    elif res.get("status") == "auth":
+    if res.get("status") == "auth":
         res["message"] = await diagnose_auth_failure(cam, pwd, res.get("message", "Wrong username or password."))
+    elif res.get("status") == "online" and prev == "auth" and app.get("go2rtc"):
+        for name, src in stream_sources(cam).items():
+            await app["go2rtc"].put_stream(name, src)
     status[cam["id"]] = res
 
 
