@@ -248,11 +248,6 @@ function attachPlayer(tile, cam, quality, { force = false } = {}) {
     tile.classList.remove('playing');
     tile.dataset.quality = quality;
 
-    if (cam.needs_password || (!force && cam.status?.status === 'auth')) {
-        renderTileState(tile, cam, 'error');
-        return;
-    }
-
     const thumb = thumbOf(cam.id);
     tile.style.background = thumb
         ? `linear-gradient(rgba(5,8,13,.55), rgba(5,8,13,.55)), url(${thumb}) center/cover #05080d`
@@ -339,7 +334,7 @@ function renderTileState(tile, cam, s, message = '') {
 
     // Prefer the backend's diagnosis (wrong password, offline...) over a generic spinner.
     const problem = ['auth', 'offline', 'notfound'].includes(status.status);
-    if (s === 'error' || problem) {
+    if (s === 'error' || status.status === 'offline') {
         const isAuth = status.status === 'auth';
         const title = isAuth ? 'Login failed' : status.status === 'offline' ? 'Camera offline' : 'Can’t play stream';
         const msg = problem ? status.message : (message || 'The stream could not be started.');

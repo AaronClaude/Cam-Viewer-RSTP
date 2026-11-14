@@ -203,8 +203,6 @@ def has_unreadable_password(cam: dict) -> bool:
 
 def stream_sources(cam: dict) -> dict:
     """Map go2rtc stream name -> RTSP source URL (with credentials)."""
-    if has_unreadable_password(cam):
-        return {}
     pwd = secret_store.decrypt(cam.get("password", ""))
     out = {}
     names = stream_names(cam)
@@ -471,10 +469,9 @@ async def add_camera(request):
     cam = clean_camera_input(await request.json())
     app["store"].cameras.append(cam)
     app["store"].save()
+    for name, src in stream_sources(cam).items():
+        await app["go2rtc"].put_stream(name, src)
     await refresh_status(app, cam, full=True)
-    if app["status"].get(cam["id"], {}).get("status") != "auth":
-        for name, src in stream_sources(cam).items():
-            await app["go2rtc"].put_stream(name, src)
     return web.json_response(public_camera(cam, app["status"]), status=201)
 
 
@@ -492,10 +489,9 @@ async def update_camera(request):
         await app["go2rtc"].delete_stream(name)
     store.cameras[store.cameras.index(old)] = cam
     store.save()
+    for name, src in stream_sources(cam).items():
+        await app["go2rtc"].put_stream(name, src)
     await refresh_status(app, cam, full=True)
-    if app["status"].get(cam["id"], {}).get("status") != "auth":
-        for name, src in stream_sources(cam).items():
-            await app["go2rtc"].put_stream(name, src)
     return web.json_response(public_camera(cam, app["status"]))
 
 
@@ -576,7 +572,7 @@ async def test_connection(request):
     pwd = secret_store.decrypt(cam["password"])
     result = await rtsp_probe.probe(cam["host"], cam["port"], cam["main_path"], cam["username"], pwd)
     if result.get("status") == "auth":
-        result["message"] = await diagnose_auth_failure(cam, pwd, result.get("message", "Wrong username or password."))
+        result = await resolve_auth_result(cam, pwd, result)
     if result["status"] == "online" and cam["sub_path"]:
         sub = await rtsp_probe.probe(cam["host"], cam["port"], cam["sub_path"], cam["username"], pwd)
         result["sub"] = sub
@@ -1160,21 +1156,27 @@ async def vcam_ws(request):
 
 # --------------------------------------------------------------------------- status monitor
 
-async def diagnose_auth_failure(cam: dict, pwd: str, default_msg: str = "Wrong username or password.") -> str:
-    """Check credentials via ONVIF to give an accurate, actionable message if RTSP rejected them."""
+async def resolve_auth_result(cam: dict, pwd: str, rtsp_res: dict) -> dict:
+    """Allow cameras whose credentials verify over ONVIF or sub-stream instead of blocking on RTSP 401."""
     username = cam.get("username", "")
-    if not username or not pwd:
-        return default_msg
     onvif_port = int(cam.get("onvif_port", 2020) or 2020)
 
-    try:
-        onvif_ok = await onvif_ptz.verify_credentials(cam["host"], username, pwd, onvif_port)
-    except Exception:
-        onvif_ok = False
+    if username and pwd:
+        try:
+            if await onvif_ptz.verify_credentials(cam["host"], username, pwd, onvif_port):
+                return {"status": "online", "message": "Connected · ONVIF credentials verified"}
+        except Exception:
+            pass
 
-    if onvif_ok:
-        return "Credentials verified on camera (ONVIF OK), but RTSP was rejected. The camera may have temporarily locked this PC's IP after earlier failed logins (wait a few minutes or reboot the camera) or reached its stream limit."
-    return "Wrong username or password. Please verify your camera account username and password in camera settings."
+    if cam.get("sub_path"):
+        sub_res = await rtsp_probe.probe(cam["host"], cam["port"], cam["sub_path"], username, pwd)
+        if sub_res.get("status") == "online":
+            return sub_res
+
+    return {
+        "status": "auth",
+        "message": rtsp_res.get("message", "Wrong username or password."),
+    }
 
 
 async def refresh_status(app, cam: dict, full: bool = False):
@@ -1196,10 +1198,7 @@ async def refresh_status(app, cam: dict, full: bool = False):
     pwd = secret_store.decrypt(cam.get("password", ""))
     res = await rtsp_probe.probe(cam["host"], cam["port"], cam["main_path"], cam["username"], pwd)
     if res.get("status") == "auth":
-        res["message"] = await diagnose_auth_failure(cam, pwd, res.get("message", "Wrong username or password."))
-    elif res.get("status") == "online" and prev == "auth" and app.get("go2rtc"):
-        for name, src in stream_sources(cam).items():
-            await app["go2rtc"].put_stream(name, src)
+        res = await resolve_auth_result(cam, pwd, res)
     status[cam["id"]] = res
 
 
