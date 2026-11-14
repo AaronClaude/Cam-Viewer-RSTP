@@ -52,6 +52,8 @@ const ICON = {
     check: '<svg viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></svg>',
     x: '<svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg>',
     ptz: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m12 6 2.5 2.5h-5L12 6zM12 18l2.5-2.5h-5L12 18zM6 12l2.5-2.5v5L6 12zM18 12l-2.5-2.5v5L18 12z"/><circle cx="12" cy="12" r="1.5"/></svg>',
+    zoomIn: '<svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.35-4.35M11 8v6M8 11h6"/></svg>',
+    zoomOut: '<svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.35-4.35M8 11h6"/></svg>',
     overlay: '<svg viewBox="0 0 24 24"><path d="m12 2 10 5-10 5L2 7l10-5z"/><path d="m2 17 10 5 10-5"/><path d="m2 12 10 5 10-5"/></svg>',
 };
 
@@ -193,15 +195,15 @@ function streamFor(cam, quality) {
 
 function createTile(cam, {quality = 'hd', single = false} = {}) {
     const tile = document.createElement('div');
-    tile.className = 'tile';
-    tile.dataset.id = cam.id;
     const ovlActive = Boolean(cam.overlay && cam.overlay.enabled);
+    tile.className = 'tile' + (ovlActive ? ' has-graphic-overlay' : '');
+    tile.dataset.id = cam.id;
     const ovlUrl = ovlActive ? `/api/cameras/${cam.id}/overlay/render?t=${cam.overlay._v || Date.now()}` : '';
     const ovlOpacity = cam.overlay?.opacity ?? 1;
 
     tile.innerHTML = `
         <div class="cam-graphic-overlay ${ovlActive ? '' : 'hidden'}" data-overlay-id="${cam.id}">
-            ${ovlActive ? `<img src="${ovlUrl}" style="opacity: ${ovlOpacity}" alt="Overlay">` : ''}
+            ${ovlActive ? `<img src="${ovlUrl}" crossorigin="anonymous" style="opacity: ${ovlOpacity}" alt="Overlay">` : ''}
         </div>
         <div class="tile-state"></div>
         <div class="tile-overlay">
@@ -209,6 +211,7 @@ function createTile(cam, {quality = 'hd', single = false} = {}) {
                 <span class="dot ${cam.status.status}"></span>
                 <span class="tile-name">${esc(cam.name)}</span>
                 <div class="tile-info">
+                    <button type="button" class="badge zoom-badge" hidden title="Zoom active (Click to reset 1×)">🔍 <span class="zoom-level">1.0×</span></button>
                     <span class="badge meta" hidden></span>
                     <span class="badge live" hidden>LIVE</span>
                 </div>
@@ -216,6 +219,9 @@ function createTile(cam, {quality = 'hd', single = false} = {}) {
             <div class="tile-bottom">
                 <div class="controls">
                     <button class="ctrl" data-act="ptz" title="Pan / Tilt controls (P)">${ICON.ptz}</button>
+                    <button class="ctrl" data-act="zoom-in" title="Zoom In (+)">${ICON.zoomIn}</button>
+                    <button class="ctrl" data-act="zoom-out" title="Zoom Out (−)">${ICON.zoomOut}</button>
+                    <button class="ctrl zoom-reset-ctrl" data-act="zoom-reset" title="Reset Zoom to 1.0× (0)" hidden><span class="zoom-level-text">1.0×</span></button>
                     <button class="ctrl ${ovlActive ? 'has-overlay' : ''}" data-act="overlay" title="Camera Overlay (GTZIP / Image) (L)">${ICON.overlay}</button>
                     ${single ? `
                     <button class="ctrl" data-act="mute" title="Mute / unmute (M)">${state.muted ? ICON.mute : ICON.sound}</button>
@@ -228,6 +234,7 @@ function createTile(cam, {quality = 'hd', single = false} = {}) {
             </div>
         </div>`;
     attachPlayer(tile, cam, quality);
+    applyTileZoom(tile);
     return tile;
 }
 
@@ -283,6 +290,7 @@ function onPlayerState(tile, cam, player, {state: s, message, transport, resolut
     player.classList.toggle('ready', playing);
     live.hidden = !playing;
     if (s === 'playing' && player.video && tile.closest('.single')) player.video.muted = state.muted;
+    if (playing) applyTileZoom(tile);
 
     const info = [transport, resolution].filter(Boolean).join(' · ');
     meta.textContent = info;
@@ -293,6 +301,18 @@ function onPlayerState(tile, cam, player, {state: s, message, transport, resolut
             const save = () => saveThumb(cam.id, player);
             setTimeout(save, 1500);
             player._thumbTimer = setInterval(save, 60000);
+        }
+        if (player.video && 'requestVideoFrameCallback' in player.video && !player.video._rvfcHooked) {
+            player.video._rvfcHooked = true;
+            const onFrame = () => {
+                player.video._renderedFrames = (player.video._renderedFrames || 0) + 1;
+                if (player.isConnected && !player.video.paused) {
+                    player.video.requestVideoFrameCallback(onFrame);
+                } else {
+                    player.video._rvfcHooked = false;
+                }
+            };
+            player.video.requestVideoFrameCallback(onFrame);
         }
     }
     renderTileState(tile, cam, s, message);
@@ -363,17 +383,64 @@ function snapshot(tile) {
     canvas.width = video.videoWidth;
     canvas.height = video.videoHeight;
     const ctx = canvas.getContext('2d');
+
+    const zs = getZoomState(cam?.id);
+    const isZoomed = zs && zs.zoom > 1.01;
+    if (isZoomed) {
+        const rect = tile.getBoundingClientRect();
+        const renderScale = Math.min(rect.width / canvas.width, rect.height / canvas.height) || 1;
+        const cx = canvas.width / 2;
+        const cy = canvas.height / 2;
+        ctx.save();
+        ctx.translate(cx, cy);
+        ctx.translate(zs.panX / renderScale, zs.panY / renderScale);
+        ctx.scale(zs.zoom, zs.zoom);
+        ctx.translate(-cx, -cy);
+    }
+
     ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
 
-    const overlayImg = $('.cam-graphic-overlay img', tile);
-    if (overlayImg && cam?.overlay?.enabled && overlayImg.complete && overlayImg.naturalWidth > 0) {
-        ctx.save();
-        ctx.globalAlpha = cam.overlay.opacity ?? 1.0;
-        ctx.drawImage(overlayImg, 0, 0, canvas.width, canvas.height);
+    if (isZoomed) {
         ctx.restore();
     }
 
-    const data = canvas.toDataURL('image/jpeg', 0.92);
+    const overlayImg = $('.cam-graphic-overlay img', tile);
+    if (overlayImg && cam?.overlay?.enabled && overlayImg.complete && overlayImg.naturalWidth > 0) {
+        try {
+            ctx.save();
+            ctx.globalAlpha = cam.overlay.opacity ?? 1.0;
+            ctx.drawImage(overlayImg, 0, 0, canvas.width, canvas.height);
+            ctx.restore();
+        } catch (e) {
+            console.warn('Could not draw overlay onto snapshot canvas:', e);
+        }
+    }
+
+    let data;
+    try {
+        data = canvas.toDataURL('image/jpeg', 0.92);
+    } catch (err) {
+        console.warn('Canvas export tainted by overlay, falling back to clean video snapshot:', err);
+        const cleanCanvas = document.createElement('canvas');
+        cleanCanvas.width = video.videoWidth;
+        cleanCanvas.height = video.videoHeight;
+        const cCtx = cleanCanvas.getContext('2d');
+        if (isZoomed) {
+            const rect = tile.getBoundingClientRect();
+            const renderScale = Math.min(rect.width / cleanCanvas.width, rect.height / cleanCanvas.height) || 1;
+            const cx = cleanCanvas.width / 2;
+            const cy = cleanCanvas.height / 2;
+            cCtx.save();
+            cCtx.translate(cx, cy);
+            cCtx.translate(zs.panX / renderScale, zs.panY / renderScale);
+            cCtx.scale(zs.zoom, zs.zoom);
+            cCtx.translate(-cx, -cy);
+        }
+        cCtx.drawImage(video, 0, 0);
+        if (isZoomed) cCtx.restore();
+        data = cleanCanvas.toDataURL('image/jpeg', 0.92);
+    }
+
     const a = document.createElement('a');
     const ts = new Date().toISOString().replace(/[:T]/g, '-').slice(0, 19);
     a.href = data;
@@ -397,6 +464,235 @@ function setMuted(muted) {
     if (btn) btn.innerHTML = muted ? ICON.mute : ICON.sound;
 }
 
+/* ================================================================ CCTV Zoom & Pan */
+const camZoomState = new Map();
+
+function getZoomState(camId) {
+    if (!camId) return { zoom: 1.0, panX: 0, panY: 0 };
+    if (!camZoomState.has(camId)) {
+        camZoomState.set(camId, { zoom: 1.0, panX: 0, panY: 0 });
+    }
+    return camZoomState.get(camId);
+}
+
+function clampPan(tile, zs) {
+    if (zs.zoom <= 1.02) {
+        zs.panX = 0;
+        zs.panY = 0;
+        return;
+    }
+    const rect = tile.getBoundingClientRect();
+    const w = rect.width || 640;
+    const h = rect.height || 360;
+    const maxPanX = (w * (zs.zoom - 1)) / 2;
+    const maxPanY = (h * (zs.zoom - 1)) / 2;
+    zs.panX = Math.max(-maxPanX, Math.min(maxPanX, zs.panX));
+    zs.panY = Math.max(-maxPanY, Math.min(maxPanY, zs.panY));
+}
+
+function applyTileZoom(tile, { smooth = false, sync = true } = {}) {
+    if (!tile) return;
+    const camId = tile.dataset.id;
+    const zs = getZoomState(camId);
+    const player = $('cam-player', tile);
+    const video = player?.video || $('video', tile);
+    const overlay = $('.cam-graphic-overlay', tile);
+
+    if (smooth) {
+        tile.classList.add('zoom-animating');
+        if (video) video.style.transition = 'transform 0.22s cubic-bezier(0.16, 1, 0.3, 1)';
+        clearTimeout(tile._zoomAnimTimer);
+        tile._zoomAnimTimer = setTimeout(() => {
+            tile.classList.remove('zoom-animating');
+            if (video) video.style.transition = '';
+        }, 240);
+    } else {
+        tile.classList.remove('zoom-animating');
+        if (video) video.style.transition = '';
+    }
+
+    if (zs.zoom <= 1.02) {
+        zs.zoom = 1.0;
+        zs.panX = 0;
+        zs.panY = 0;
+        if (player?.setTransform) {
+            player.setTransform('');
+        } else {
+            if (player) { player.style.transform = ''; player.style.transformOrigin = ''; }
+            if (video) { video.style.transform = ''; video.style.transformOrigin = ''; }
+        }
+        if (overlay) { overlay.style.transform = ''; overlay.style.transformOrigin = ''; }
+        tile.classList.remove('is-zoomed');
+    } else {
+        const transformStr = `translate(${zs.panX.toFixed(1)}px, ${zs.panY.toFixed(1)}px) scale(${zs.zoom.toFixed(3)})`;
+        if (player?.setTransform) {
+            player.setTransform(transformStr);
+        } else {
+            if (player) {
+                player.style.transform = '';
+                player.style.transformOrigin = '';
+            }
+            if (video) {
+                video.style.transform = transformStr;
+                video.style.transformOrigin = 'center center';
+            }
+        }
+        if (overlay) {
+            overlay.style.transform = '';
+            overlay.style.transformOrigin = '';
+        }
+        tile.classList.add('is-zoomed');
+    }
+
+    // Sync zoom state with dual monitor if this camera is selected
+    if (sync && tile.dataset.id === selected()?.id) {
+        sendStateToMonitor(false, { syncZoom: true });
+    }
+
+    // Update zoom badge in tile header
+    const badge = $('.zoom-badge', tile);
+    if (badge) {
+        if (zs.zoom > 1.02) {
+            badge.hidden = false;
+            const lvl = $('.zoom-level', badge);
+            if (lvl) lvl.textContent = `${zs.zoom.toFixed(1)}×`;
+        } else {
+            badge.hidden = true;
+        }
+    }
+
+    // Update zoom reset pill in tile controls dock
+    const resetCtrl = $('.zoom-reset-ctrl', tile);
+    if (resetCtrl) {
+        if (zs.zoom > 1.02) {
+            resetCtrl.hidden = false;
+            const txt = $('.zoom-level-text', resetCtrl);
+            if (txt) txt.textContent = `${zs.zoom.toFixed(1)}×`;
+        } else {
+            resetCtrl.hidden = true;
+        }
+    }
+
+    // Update PTZ pad reset button if open
+    const ptzPad = $('.ptz-pad', tile);
+    if (ptzPad) {
+        const resetBtn = $('[data-zoom="reset"]', ptzPad);
+        if (resetBtn) {
+            resetBtn.textContent = zs.zoom > 1.02 ? `${zs.zoom.toFixed(1)}×` : '1×';
+            resetBtn.classList.toggle('active', zs.zoom > 1.02);
+        }
+    }
+}
+
+function resetTileZoom(tile, smooth = true) {
+    if (!tile) return;
+    const camId = tile.dataset.id;
+    const zs = getZoomState(camId);
+    zs.zoom = 1.0;
+    zs.panX = 0;
+    zs.panY = 0;
+    applyTileZoom(tile, { smooth });
+}
+
+function stepTileZoom(tile, direction = 'in', stepFactor = 1.25, { sendPtzZoom = true } = {}) {
+    if (!tile) return;
+    const camId = tile.dataset.id;
+    const zs = getZoomState(camId);
+    let newZoom = direction === 'in' ? zs.zoom * stepFactor : zs.zoom / stepFactor;
+    newZoom = Math.max(1.0, Math.min(8.0, newZoom));
+    if (newZoom <= 1.03) {
+        resetTileZoom(tile, true);
+    } else {
+        zs.zoom = newZoom;
+        clampPan(tile, zs);
+        applyTileZoom(tile, { smooth: true });
+    }
+
+    // Send ONVIF PTZ zoom command if camera supports optical zoom
+    if (camId && sendPtzZoom) {
+        const onvifDir = direction === 'in' ? 'zoom_in' : 'zoom_out';
+        sendPtz(camId, 'step', onvifDir, 0.4).catch(() => {});
+    }
+}
+
+function onTileWheel(tile, e) {
+    if (e.target.closest('.ptz-pad, .controls, .modal-body, .strip, input, select')) return;
+    e.preventDefault();
+
+    const camId = tile.dataset.id;
+    const zs = getZoomState(camId);
+    const rect = tile.getBoundingClientRect();
+    if (!rect.width || !rect.height) return;
+
+    const cx = rect.left + rect.width / 2;
+    const cy = rect.top + rect.height / 2;
+    const mx = e.clientX - cx;
+    const my = e.clientY - cy;
+
+    const oldZoom = zs.zoom;
+    const factor = e.deltaY < 0 ? 1.18 : (1 / 1.18);
+    let newZoom = Math.max(1.0, Math.min(8.0, oldZoom * factor));
+
+    if (newZoom <= 1.03) {
+        resetTileZoom(tile, true);
+        return;
+    }
+
+    const scaleRatio = newZoom / oldZoom;
+    zs.panX = (zs.panX - mx) * scaleRatio + mx;
+    zs.panY = (zs.panY - my) * scaleRatio + my;
+    zs.zoom = newZoom;
+
+    clampPan(tile, zs);
+    applyTileZoom(tile);
+}
+
+let isPanningTile = false;
+let panStartX = 0, panStartY = 0;
+let panStartPanX = 0, panStartPanY = 0;
+let panDragDistance = 0;
+let activePanTile = null;
+
+function onTilePointerDown(tile, e) {
+    if (e.button !== 0) return;
+    if (e.target.closest('button, input, a, .controls, .ptz-pad, [data-act]')) return;
+    const zs = getZoomState(tile.dataset.id);
+    if (zs.zoom <= 1.02) return;
+
+    isPanningTile = true;
+    activePanTile = tile;
+    panStartX = e.clientX;
+    panStartY = e.clientY;
+    panStartPanX = zs.panX;
+    panStartPanY = zs.panY;
+    panDragDistance = 0;
+    tile.classList.add('is-panning');
+    tile.setPointerCapture?.(e.pointerId);
+}
+
+function onTilePointerMove(tile, e) {
+    if (!isPanningTile || activePanTile !== tile) return;
+    const dx = e.clientX - panStartX;
+    const dy = e.clientY - panStartY;
+    panDragDistance += Math.hypot(dx, dy);
+    const zs = getZoomState(tile.dataset.id);
+    zs.panX = panStartPanX + dx;
+    zs.panY = panStartPanY + dy;
+    clampPan(tile, zs);
+    applyTileZoom(tile);
+}
+
+function onTilePointerUp(tile, e) {
+    if (!isPanningTile) return;
+    isPanningTile = false;
+    activePanTile = null;
+    tile.classList.remove('is-panning');
+    tile.releasePointerCapture?.(e.pointerId);
+    if (tile.dataset.id === selected()?.id) {
+        sendStateToMonitor(true, { syncZoom: true });
+    }
+}
+
 /* ================================================================ PTZ */
 function togglePtz(tile) {
     if (!tile) return;
@@ -418,28 +714,46 @@ function togglePtz(tile) {
     pad.dataset.cam = camId;
     pad.innerHTML = `
         <button class="ptz-pad-close" data-ptz="close" title="Close controls">${ICON.x}</button>
-        <button class="ptz-btn up" data-dir="up" title="Tilt Up (W / ↑)">
-            <svg viewBox="0 0 24 24"><path d="m18 15-6-6-6 6"/></svg>
-        </button>
-        <button class="ptz-btn down" data-dir="down" title="Tilt Down (S / ↓)">
-            <svg viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg>
-        </button>
-        <button class="ptz-btn left" data-dir="left" title="Pan Left (A / ←)">
-            <svg viewBox="0 0 24 24"><path d="m15 18-6-6 6-6"/></svg>
-        </button>
-        <button class="ptz-btn right" data-dir="right" title="Pan Right (D / →)">
-            <svg viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></svg>
-        </button>
-        <div class="ptz-center">
-            <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3" fill="currentColor"/></svg>
+        <div class="ptz-dpad">
+            <button class="ptz-btn up" data-dir="up" title="Tilt Up (W / ↑)">
+                <svg viewBox="0 0 24 24"><path d="m18 15-6-6-6 6"/></svg>
+            </button>
+            <button class="ptz-btn down" data-dir="down" title="Tilt Down (S / ↓)">
+                <svg viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg>
+            </button>
+            <button class="ptz-btn left" data-dir="left" title="Pan Left (A / ←)">
+                <svg viewBox="0 0 24 24"><path d="m15 18-6-6 6-6"/></svg>
+            </button>
+            <button class="ptz-btn right" data-dir="right" title="Pan Right (D / →)">
+                <svg viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></svg>
+            </button>
+            <div class="ptz-center">
+                <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3" fill="currentColor"/></svg>
+            </div>
+        </div>
+        <div class="ptz-zoom-strip">
+            <button type="button" class="ptz-zoom-btn" data-zoom="in" title="Zoom In (+)">
+                ${ICON.zoomIn}
+            </button>
+            <button type="button" class="ptz-zoom-btn reset" data-zoom="reset" title="Reset Zoom (1× / 0)">1×</button>
+            <button type="button" class="ptz-zoom-btn" data-zoom="out" title="Zoom Out (−)">
+                ${ICON.zoomOut}
+            </button>
         </div>
     `;
     tile.append(pad);
+    const zs = getZoomState(camId);
+    const resetBtn = $('[data-zoom="reset"]', pad);
+    if (resetBtn && zs.zoom > 1.02) {
+        resetBtn.textContent = `${zs.zoom.toFixed(1)}×`;
+        resetBtn.classList.add('active');
+    }
     $('[data-act="ptz"]', tile)?.classList.add('on');
 }
 
 let ptzMoving = false;
 let ptzHoldTimer = null;
+let activePtzCamId = null;
 
 function sendPtz(camId, action, direction, speed = 0.6) {
     if (!camId) return Promise.resolve();
@@ -451,6 +765,7 @@ function sendPtz(camId, action, direction, speed = 0.6) {
 
 function startPtz(camId, dir, btn = null, pad = null) {
     if (!camId || !dir) return;
+    activePtzCamId = camId;
     if (btn) btn.classList.add('active');
     if (pad) pad.classList.add('moving');
     ptzMoving = true;
@@ -476,10 +791,14 @@ function stopPtzMove(btn) {
     if (!ptzMoving) return;
     ptzMoving = false;
     const pad = btn?.closest('.ptz-pad') || $('.ptz-pad');
+    const camId = activePtzCamId || pad?.dataset?.cam;
     if (pad) {
         pad.classList.remove('moving');
-        sendPtz(pad.dataset.cam, 'stop');
     }
+    if (camId) {
+        sendPtz(camId, 'stop');
+    }
+    activePtzCamId = null;
     $$('.ptz-btn.active').forEach(b => b.classList.remove('active'));
 }
 
@@ -508,6 +827,11 @@ window.addEventListener('blur', () => {
 });
 
 el.stage.addEventListener('click', e => {
+    if (panDragDistance > 6) {
+        panDragDistance = 0;
+        return;
+    }
+    const tile = e.target.closest('.tile');
     if (e.target.closest('[data-ptz="close"]')) {
         e.stopPropagation();
         if (ptzMoving) stopPtzMove();
@@ -517,13 +841,46 @@ el.stage.addEventListener('click', e => {
         p?.remove();
         return;
     }
+    const zoomBadge = e.target.closest('.zoom-badge');
+    if (zoomBadge && tile) {
+        e.stopPropagation();
+        resetTileZoom(tile, true);
+        toast('Zoom reset (1.0×)');
+        return;
+    }
+    const zoomBtn = e.target.closest('.ptz-zoom-btn');
+    if (zoomBtn && tile) {
+        e.stopPropagation();
+        const zAct = zoomBtn.dataset.zoom;
+        if (zAct === 'in') {
+            stepTileZoom(tile, 'in');
+        } else if (zAct === 'out') {
+            stepTileZoom(tile, 'out');
+        } else if (zAct === 'reset') {
+            resetTileZoom(tile, true);
+            toast('Zoom reset (1.0×)');
+        }
+        return;
+    }
     const act = e.target.closest('[data-act]')?.dataset.act;
-    const tile = e.target.closest('.tile');
     if (act) {
         e.stopPropagation();
         const cam = tile && camById(tile.dataset.id);
         switch (act) {
             case 'ptz': togglePtz(tile); break;
+            case 'zoom-in':
+            case 'zoom_in':
+                stepTileZoom(tile, 'in');
+                break;
+            case 'zoom-out':
+            case 'zoom_out':
+                stepTileZoom(tile, 'out');
+                break;
+            case 'zoom-reset':
+            case 'zoom_reset':
+                resetTileZoom(tile, true);
+                toast('Zoom reset (1.0×)');
+                break;
             case 'overlay': openOverlayModal(cam); break;
             case 'mute': setMuted(!state.muted); break;
             case 'quality': toggleQuality(); break;
@@ -547,8 +904,65 @@ el.stage.addEventListener('click', e => {
     if (strip) selectCamera(strip.dataset.id);
 });
 el.stage.addEventListener('dblclick', e => {
-    const tile = e.target.closest('.single .tile');
-    if (tile && !e.target.closest('.controls')) toggleFullscreen(tile);
+    const tile = e.target.closest('.tile');
+    if (!tile || e.target.closest('.controls, .ptz-pad')) return;
+    const zs = getZoomState(tile.dataset.id);
+    if (zs.zoom > 1.05) {
+        e.stopPropagation();
+        resetTileZoom(tile, true);
+        toast('Zoom reset (1.0×)');
+        return;
+    }
+    if (tile.closest('.single')) {
+        toggleFullscreen(tile);
+    }
+});
+
+// Interactive digital zoom (mouse wheel) and click-and-drag pan
+el.stage.addEventListener('wheel', e => {
+    const tile = e.target.closest('.tile');
+    if (!tile) return;
+    onTileWheel(tile, e);
+}, { passive: false });
+
+el.stage.addEventListener('pointerdown', e => {
+    const tile = e.target.closest('.tile');
+    if (!tile) return;
+    onTilePointerDown(tile, e);
+});
+
+window.addEventListener('pointermove', e => {
+    if (activePanTile) onTilePointerMove(activePanTile, e);
+});
+
+window.addEventListener('pointerup', e => {
+    if (activePanTile) onTilePointerUp(activePanTile, e);
+});
+
+window.addEventListener('pointercancel', e => {
+    if (activePanTile) onTilePointerUp(activePanTile, e);
+});
+
+// Autohide controls during mouse inactivity so overlays & video remain unobstructed
+el.stage.addEventListener('mousemove', e => {
+    const tile = e.target.closest('.tile');
+    if (!tile) return;
+    tile.classList.remove('idle-hide');
+    tile.classList.add('show-controls');
+    if (tile._idleTimer) clearTimeout(tile._idleTimer);
+    tile._idleTimer = setTimeout(() => {
+        if (tile.querySelector('.controls:hover') || tile.querySelector('.ptz-pad:hover')) return;
+        tile.classList.add('idle-hide');
+        tile.classList.remove('show-controls');
+    }, 2200);
+});
+
+el.stage.addEventListener('mouseleave', () => {
+    $$('.tile', el.stage).forEach(t => {
+        if (t._idleTimer) clearTimeout(t._idleTimer);
+        t.classList.remove('show-controls');
+        t.classList.remove('idle-hide');
+    });
 });
 
 /* ================================================================ stage */
@@ -648,15 +1062,15 @@ function selectCamera(id, {fromList = false} = {}) {
 
     if (state.layout !== 1) {
         // in grid view: jump to the page holding this camera
-        if (fromList) { setLayout(1); sendStateToMonitor(); return; }
+        if (fromList) { setLayout(1); sendStateToMonitor(true, { syncZoom: true }); return; }
         const page = Math.floor(state.cameras.findIndex(c => c.id === id) / state.layout);
         if (page !== state.page) { state.page = page; renderStage(); }
         renderSidebar();
-        sendStateToMonitor();
+        sendStateToMonitor(true, { syncZoom: true });
         return;
     }
     if (!changed && $('.single .tile')) {
-        sendStateToMonitor();
+        sendStateToMonitor(true, { syncZoom: true });
         return;
     }
 
@@ -674,7 +1088,7 @@ function selectCamera(id, {fromList = false} = {}) {
         renderStage();
     }
     renderSidebar();
-    sendStateToMonitor();
+    sendStateToMonitor(true, { syncZoom: true });
 }
 
 function step(delta) {
@@ -742,6 +1156,14 @@ let monitorHeartbeatTimeout = null;
 let monitorActive = false;
 
 function setupDualMonitorSync() {
+    const syncOverlayFromStudio = camId => {
+        refresh().then(() => {
+            const cam = camById(camId) || selected();
+            if (cam) updateTileOverlayOnStage(cam, { sync: false });
+            sendStateToMonitor(true, { syncZoom: false });
+        }).catch(() => {});
+    };
+
     if ('BroadcastChannel' in window) {
         try {
             monitorChannel = new BroadcastChannel('camviewer_dual_monitor');
@@ -749,11 +1171,13 @@ function setupDualMonitorSync() {
                 const data = e.data;
                 if (!data) return;
                 if (data.type === 'REQUEST_STATE') {
-                    sendStateToMonitor();
+                    sendStateToMonitor(true, { syncZoom: true });
                 } else if (data.type === 'SWITCH_CAMERA') {
                     if (data.id && camById(data.id)) {
                         selectCamera(data.id, { fromList: true });
                     }
+                } else if (data.type === 'OVERLAY_UPDATED') {
+                    syncOverlayFromStudio(data.camId);
                 } else if (data.type === 'HEARTBEAT') {
                     setMonitorConnected(true);
                 } else if (data.type === 'MONITOR_CLOSING') {
@@ -768,11 +1192,16 @@ function setupDualMonitorSync() {
 
     window.addEventListener('storage', e => {
         if (e.key === 'cv_monitor_request_state') {
-            sendStateToMonitor();
+            sendStateToMonitor(true, { syncZoom: true });
         } else if (e.key === 'cv_monitor_switch_cam') {
             try {
                 const req = JSON.parse(e.newValue);
                 if (req?.id && camById(req.id)) selectCamera(req.id, { fromList: true });
+            } catch {}
+        } else if (e.key === 'cv_overlay_updated' && e.newValue) {
+            try {
+                const req = JSON.parse(e.newValue);
+                syncOverlayFromStudio(req?.camId);
             } catch {}
         }
     });
@@ -795,14 +1224,28 @@ function setMonitorConnected(connected) {
     }
 }
 
-function sendStateToMonitor() {
+let _lastMonitorStorageSave = 0;
+function sendStateToMonitor(saveStorage = true, { syncZoom = false } = {}) {
     const cam = selected();
-    if (!cam) return;
+    const zs = cam ? getZoomState(cam.id) : { zoom: 1.0, panX: 0, panY: 0 };
+    const tile = cam ? ($(`.tile[data-id="${cam.id}"]`) || $('.single .tile')) : null;
+    const rect = tile?.getBoundingClientRect();
+    const w = rect?.width || 0;
+    const h = rect?.height || 0;
+    const zoomPayload = {
+        zoom: zs.zoom || 1.0,
+        panX: zs.panX || 0,
+        panY: zs.panY || 0,
+        panRatioX: w ? ((zs.panX || 0) / w) : null,
+        panRatioY: h ? ((zs.panY || 0) / h) : null,
+        syncZoom,
+    };
     const payload = {
         type: 'ACTIVE_STATE',
-        camera: cam,
+        camera: cam || null,
         quality: state.quality,
         muted: state.muted,
+        zoom: zoomPayload,
         allCameras: state.cameras.map(c => ({
             id: c.id,
             name: c.name,
@@ -810,6 +1253,7 @@ function sendStateToMonitor() {
             group: c.group,
             streams: c.streams,
             status: c.status,
+            overlay: c.overlay,
         })),
     };
     if (monitorChannel) {
@@ -817,14 +1261,19 @@ function sendStateToMonitor() {
             monitorChannel.postMessage(payload);
         } catch {}
     }
-    try {
-        localStorage.setItem('cv_dual_current_camera', JSON.stringify({
-            camera: cam,
-            quality: state.quality,
-            muted: state.muted,
-            timestamp: Date.now(),
-        }));
-    } catch {}
+    const now = Date.now();
+    if (saveStorage || (now - _lastMonitorStorageSave > 200)) {
+        _lastMonitorStorageSave = now;
+        try {
+            localStorage.setItem('cv_dual_current_camera', JSON.stringify({
+                camera: cam || null,
+                quality: state.quality,
+                muted: state.muted,
+                zoom: zoomPayload,
+                timestamp: now,
+            }));
+        } catch {}
+    }
 }
 
 function openDualMonitor() {
@@ -1107,6 +1556,7 @@ form.del.addEventListener('click', async () => {
     if (state.selectedId === cam.id) state.selectedId = state.cameras[0]?.id || null;
     renderStage();
     renderSidebar();
+    sendStateToMonitor();
     toast(`${esc(cam.name)} deleted`);
 });
 
@@ -1368,6 +1818,7 @@ async function uploadOverlayFile(file) {
 
         renderOverlayModalUI();
         updateTileOverlayOnStage(overlayState.cam);
+        sendStateToMonitor();
         toast(`Overlay loaded: ${esc(file.name)}`, 'online');
     } catch (e) {
         toast(`Upload failed: ${e.message}`, 'error');
@@ -1390,27 +1841,40 @@ async function selectOverlayPreset(presetPath) {
 
         renderOverlayModalUI();
         updateTileOverlayOnStage(overlayState.cam);
+        sendStateToMonitor();
         toast(`vMix title loaded: ${esc(ovl.filename)}`, 'online');
     } catch (e) {
         toast(`Failed to apply title: ${e.message}`, 'error');
     }
 }
 
-function updateTileOverlayOnStage(cam) {
+function getOverlaySignature(cam) {
+    const o = cam?.overlay;
+    if (!o || !o.enabled) return 'off';
+    return `${o._v || 0}|${o.file_path || ''}|${o.opacity ?? 1}|${JSON.stringify(o.text_values || {})}|${JSON.stringify(o.custom_texts || [])}|${JSON.stringify(o.element_styles || {})}`;
+}
+
+function updateTileOverlayOnStage(cam, { sync = true } = {}) {
+    const sig = getOverlaySignature(cam);
     $$(`.tile[data-id="${cam.id}"]`).forEach(tile => {
+        tile.dataset.ovlSig = sig;
         const ovlWrap = $('.cam-graphic-overlay', tile);
         const ovlBtn = $('[data-act="overlay"]', tile);
         const active = Boolean(cam.overlay && cam.overlay.enabled);
+        tile.classList.toggle('has-graphic-overlay', active);
         if (ovlWrap) {
             ovlWrap.classList.toggle('hidden', !active);
             if (active) {
                 let img = $('img', ovlWrap);
                 if (!img) {
                     img = document.createElement('img');
+                    img.crossOrigin = 'anonymous';
                     img.alt = 'Overlay';
                     ovlWrap.appendChild(img);
+                } else if (!img.crossOrigin) {
+                    img.crossOrigin = 'anonymous';
                 }
-                img.src = `/api/cameras/${cam.id}/overlay/render?t=${Date.now()}`;
+                img.src = `/api/cameras/${cam.id}/overlay/render?t=${cam.overlay._v || Date.now()}`;
                 img.style.opacity = cam.overlay.opacity ?? 1;
             } else {
                 ovlWrap.innerHTML = '';
@@ -1419,6 +1883,7 @@ function updateTileOverlayOnStage(cam) {
         if (ovlBtn) {
             ovlBtn.classList.toggle('has-overlay', active);
         }
+        applyTileZoom(tile, { sync });
     });
 }
 
@@ -1529,6 +1994,7 @@ $('#removeOverlayBtn')?.addEventListener('click', async () => {
         cam.overlay = null;
         overlayState.overlay = null;
         updateTileOverlayOnStage(cam);
+        sendStateToMonitor();
         closeModals();
         toast(`Overlay removed: ${esc(cam.name)}`);
     } catch (e) {
@@ -1556,6 +2022,7 @@ $('#saveOverlayBtn')?.addEventListener('click', async () => {
         });
         cam.overlay = updated;
         updateTileOverlayOnStage(cam);
+        sendStateToMonitor();
         closeModals();
         toast(`Overlay saved for ${esc(cam.name)}`, 'online');
     } catch (e) {
@@ -1569,6 +2036,11 @@ document.addEventListener('keydown', e => {
     const modalOpen = $$('.modal-backdrop').some(m => !m.hidden);
 
     if (e.key === 'Escape') {
+        if (document.body.classList.contains('clean-mode')) {
+            document.body.classList.remove('clean-mode');
+            toast('Clean Mode: OFF');
+            return;
+        }
         if (modalOpen) closeModals();
         else if (typing) e.target.blur();
         el.app.classList.remove('menu-open');
@@ -1627,6 +2099,31 @@ document.addEventListener('keydown', e => {
         }
         case 'g': cycleLayout(); break;
         case 'f': toggleFullscreen(tile || $('.grid')); break;
+        case '+':
+        case '=': {
+            const activeTile = tile || $('.single .tile') || $('.tile:hover') || $('.tile');
+            if (activeTile) stepTileZoom(activeTile, 'in', 1.25, { sendPtzZoom: !e.repeat });
+            break;
+        }
+        case '-':
+        case '_': {
+            const activeTile = tile || $('.single .tile') || $('.tile:hover') || $('.tile');
+            if (activeTile) stepTileZoom(activeTile, 'out', 1.25, { sendPtzZoom: !e.repeat });
+            break;
+        }
+        case '0': {
+            const activeTile = tile || $('.single .tile') || $('.tile:hover') || $('.tile');
+            if (activeTile) {
+                resetTileZoom(activeTile, true);
+                toast('Zoom reset (1.0×)');
+            }
+            break;
+        }
+        case 'x': {
+            const clean = document.body.classList.toggle('clean-mode');
+            toast(`Clean Mode: ${clean ? 'ON (Press X or Esc to exit)' : 'OFF'}`);
+            break;
+        }
         case 'c': if (tile) snapshot(tile); break;
         case 'm': setMuted(!state.muted); break;
         case 'h': toggleQuality(); break;
@@ -1698,6 +2195,12 @@ async function poll() {
             const cam = camById(tile.dataset.id);
             if (!cam) continue;
             $('.tile-top .dot', tile).className = `dot ${cam.status.status}`;
+            const curOvlSig = getOverlaySignature(cam);
+            if (tile.dataset.ovlSig === undefined) {
+                tile.dataset.ovlSig = curOvlSig;
+            } else if (tile.dataset.ovlSig !== curOvlSig) {
+                updateTileOverlayOnStage(cam, { sync: false });
+            }
             const player = $('cam-player', tile);
             const changed = prev.get(cam.id) !== cam.status.status;
             if (!tile.classList.contains('playing')) {
@@ -1710,8 +2213,241 @@ async function poll() {
             const c = camById(s.dataset.id);
             if (c) $('.dot', s).className = `dot ${c.status.status}`;
         });
-        sendStateToMonitor();
+        sendStateToMonitor(true, { syncZoom: false });
     } catch { /* server unreachable; try again next tick */ }
+}
+
+/* ================================================================ live telemetry (CPU, RAM, Storage, FPS) */
+let telemetryTimer = null;
+let fpsMonitorTimer = null;
+const lastVideoFrameCounts = new WeakMap();
+const lastPlayerBytes = new WeakMap();
+let lastFpsTime = performance.now();
+
+function getDecodedOrRenderedFrames(v) {
+    if (typeof v._renderedFrames === 'number' && v._renderedFrames > 0) {
+        return v._renderedFrames;
+    }
+    if (typeof v.getVideoPlaybackQuality === 'function') {
+        const q = v.getVideoPlaybackQuality();
+        if (q && typeof q.totalVideoFrames === 'number') {
+            return q.totalVideoFrames;
+        }
+    }
+    if (typeof v.webkitDecodedFrameCount === 'number') {
+        return v.webkitDecodedFrameCount;
+    }
+    return 0;
+}
+
+async function updateSystemTelemetry() {
+    try {
+        const stats = await api('/api/system/stats');
+        if (!stats) return;
+
+        // 1. CPU
+        const cpuPct = stats.cpu?.percent ?? 0;
+        const cpuVal = $('#telCpuVal');
+        const cpuBar = $('#telCpuBar');
+        const cpuDot = $('#telCpu .telemetry-dot');
+        if (cpuVal) cpuVal.textContent = `${cpuPct.toFixed(1)}%`;
+        if (cpuBar) {
+            cpuBar.style.width = `${Math.min(100, Math.max(0, cpuPct))}%`;
+            cpuBar.style.backgroundColor = cpuPct > 85 ? 'var(--bad)' : (cpuPct > 60 ? 'var(--warn)' : 'var(--accent)');
+        }
+        if (cpuDot) {
+            cpuDot.className = 'telemetry-dot' + (cpuPct > 85 ? ' danger' : (cpuPct > 60 ? ' warn' : ''));
+        }
+
+        // 2. RAM
+        const ramPct = stats.ram?.percent ?? 0;
+        const ramVal = $('#telRamVal');
+        const ramSub = $('#telRamSub');
+        const ramDot = $('#telRam .telemetry-dot');
+        if (ramVal) ramVal.textContent = `${Math.round(ramPct)}%`;
+        if (ramSub) ramSub.textContent = `${stats.ram?.used_gb ?? '--'} / ${stats.ram?.total_gb ?? '--'} GB`;
+        if (ramDot) {
+            ramDot.className = 'telemetry-dot' + (ramPct > 90 ? ' danger' : (ramPct > 75 ? ' warn' : ''));
+        }
+
+        // 3. Storage
+        const diskFree = stats.storage?.free_gb ?? 0;
+        const diskPct = stats.storage?.percent ?? 0;
+        const storageVal = $('#telStorageVal');
+        const storageSub = $('#telStorageSub');
+        const storageDot = $('#telStorage .telemetry-dot');
+        if (storageVal) storageVal.textContent = `${diskFree.toFixed(1)} GB Free`;
+        if (storageSub) storageSub.textContent = `${diskPct.toFixed(1)}% used`;
+        if (storageDot) {
+            storageDot.className = 'telemetry-dot' + (diskPct > 90 ? ' danger' : (diskPct > 80 ? ' warn' : ''));
+        }
+    } catch {
+        // Silently retry on next tick
+    }
+}
+
+function updateLiveFps(now = performance.now()) {
+    const fpsVal = $('#telFpsVal');
+    const fpsSub = $('#telFpsSub');
+    const fpsPill = $('#telFps');
+    if (!fpsVal || !fpsSub || !fpsPill) return;
+
+    const elapsedSec = (now - lastFpsTime) / 1000;
+    lastFpsTime = now;
+    if (elapsedSec <= 0) return;
+
+    // Collect active playing tiles
+    const activeTiles = [];
+    if (state.layout === 1) {
+        const tile = $('.single .tile');
+        if (tile && tile.classList.contains('playing')) activeTiles.push(tile);
+    } else {
+        $$('.grid .tile.playing').forEach(tile => activeTiles.push(tile));
+    }
+
+    if (!activeTiles.length) {
+        fpsVal.textContent = '-- FPS';
+        fpsSub.textContent = 'No active feed';
+        fpsPill.className = 'telemetry-pill live-fps';
+        return;
+    }
+
+    const activeVideos = [];
+    for (const tile of activeTiles) {
+        const v = $('cam-player', tile)?.video;
+        const c = state.layout === 1 ? selected() : camById(tile.dataset.id);
+        if (v) {
+            activeVideos.push({
+                video: v,
+                name: c?.name || 'Camera',
+                res: $('.badge.meta', tile)?.textContent || '',
+            });
+        }
+    }
+
+    let maxFps = 0;
+    let primary = activeVideos[0] || { name: 'Camera', res: '' };
+
+    for (const item of activeVideos) {
+        const v = item.video;
+        const currentFrames = getDecodedOrRenderedFrames(v);
+        const prev = lastVideoFrameCounts.get(v);
+        lastVideoFrameCounts.set(v, currentFrames);
+
+        if (prev !== undefined && currentFrames >= prev) {
+            const delta = currentFrames - prev;
+            const itemFps = delta / elapsedSec;
+            if (itemFps > maxFps) {
+                maxFps = itemFps;
+                primary = item;
+            }
+        }
+    }
+
+    if (maxFps > 0) {
+        const displayFps = Math.round(maxFps * 10) / 10;
+        fpsVal.textContent = `${displayFps.toFixed(1)} FPS`;
+        if (state.layout === 1) {
+            fpsSub.textContent = primary.name + (primary.res ? ` · ${primary.res}` : '');
+        } else {
+            fpsSub.textContent = `${activeVideos.length} stream${activeVideos.length > 1 ? 's' : ''} live`;
+        }
+
+        let levelClass = 'fps-good';
+        if (displayFps < 15) levelClass = 'fps-bad';
+        else if (displayFps < 24) levelClass = 'fps-warn';
+
+        fpsPill.className = `telemetry-pill live-fps ${levelClass}`;
+    } else {
+        fpsVal.textContent = '0.0 FPS';
+        fpsSub.textContent = 'Buffering…';
+        fpsPill.className = 'telemetry-pill live-fps fps-warn';
+    }
+}
+
+async function updateLiveNet(now = performance.now()) {
+    const netVal = $('#telNetVal');
+    const netPill = $('#telNet');
+    if (!netVal || !netPill) return;
+
+    // Collect active playing tiles in stage
+    const activeTiles = [];
+    if (state.layout === 1) {
+        const tile = $('.single .tile');
+        if (tile && tile.classList.contains('playing')) activeTiles.push(tile);
+    } else {
+        $$('.grid .tile.playing').forEach(tile => activeTiles.push(tile));
+    }
+
+    if (!activeTiles.length) {
+        netVal.textContent = '-- KB/s';
+        netPill.className = 'telemetry-pill live-net';
+        return;
+    }
+
+    const players = activeTiles.map(t => $('cam-player', t)).filter(Boolean);
+    if (!players.length) {
+        netVal.textContent = '-- KB/s';
+        netPill.className = 'telemetry-pill live-net';
+        return;
+    }
+
+    let totalBps = 0;
+    let anyActive = false;
+
+    for (const p of players) {
+        let currentBytes = 0;
+        try {
+            if (typeof p.getBytesReceived === 'function') {
+                currentBytes = await p.getBytesReceived();
+            }
+        } catch {
+            continue;
+        }
+
+        const prev = lastPlayerBytes.get(p);
+        lastPlayerBytes.set(p, { bytes: currentBytes, time: now });
+
+        if (prev && currentBytes >= prev.bytes) {
+            const dt = (now - prev.time) / 1000;
+            if (dt > 0) {
+                totalBps += (currentBytes - prev.bytes) / dt;
+                anyActive = true;
+            }
+        } else if (prev) {
+            anyActive = true;
+        }
+    }
+
+    if (!anyActive) return;
+
+    if (totalBps > 0) {
+        let formatted = '';
+        if (totalBps < 1024 * 1024) {
+            const kb = Math.round(totalBps / 1024);
+            formatted = `${kb} KB/s`;
+        } else {
+            const mb = (totalBps / (1024 * 1024)).toFixed(1);
+            formatted = `${mb} MB/s`;
+        }
+        netVal.textContent = formatted;
+        netPill.className = 'telemetry-pill live-net net-active';
+    } else {
+        netVal.textContent = '0 KB/s';
+        netPill.className = 'telemetry-pill live-net';
+    }
+}
+
+async function updateStreamTelemetry() {
+    const now = performance.now();
+    updateLiveFps(now);
+    await updateLiveNet(now);
+}
+
+function startTelemetry() {
+    updateSystemTelemetry();
+    telemetryTimer = setInterval(updateSystemTelemetry, 1500);
+    fpsMonitorTimer = setInterval(updateStreamTelemetry, 1000);
 }
 
 (async function init() {
@@ -1726,6 +2462,7 @@ async function poll() {
     renderStage();
     setupDualMonitorSync();
     sendStateToMonitor();
+    startTelemetry();
     if (location.hash.includes('add')) setTimeout(openModal, 100);
     if (location.hash.includes('ptz')) setTimeout(() => $('[data-act="ptz"]')?.click(), 400);
     setInterval(poll, 5000);

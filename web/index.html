@@ -3,12 +3,12 @@
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>CamViewer v1.2</title>
+    <title>CamViewer v1.3</title>
     <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'><circle cx='12' cy='12' r='10' fill='%2322d3ee'/><circle cx='12' cy='12' r='4' fill='%230b0f17'/></svg>">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Anton&family=Archivo+Black&family=Barlow+Condensed:wght@600;700;800&family=Barlow:wght@400;600;700&family=Bebas+Neue&family=Fira+Sans:wght@400;600;700&family=Inter:wght@400;600;700;800&family=JetBrains+Mono:wght@400;700&family=Montserrat:ital,wght@0,400;0,600;0,700;0,800;1,400;1,700&family=Open+Sans:wght@400;600;700&family=Oswald:wght@500;600;700&family=Outfit:wght@400;600;700&family=Playfair+Display:ital,wght@0,600;0,700;1,600&family=Poppins:wght@400;600;700&family=Roboto+Condensed:wght@400;700&family=Roboto+Mono:wght@400;700&family=Roboto:wght@400;500;700&family=Teko:wght@600;700&family=Titillium+Web:wght@600;700&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="styles.css?v=1.2">
+    <link rel="stylesheet" href="styles.css?v=1.3">
 </head>
 <body>
 <div class="app" id="app">
@@ -18,6 +18,7 @@
         <div class="brand">
             <span class="brand-dot"></span>
             <span class="brand-name">CamViewer</span>
+            <span class="version-pill" title="CamViewer Version 1.3">v1.3</span>
         </div>
 
         <div class="search">
@@ -46,6 +47,7 @@
             </div>
 
             <div class="topbar-actions">
+                <span class="version-pill topbar-version" title="CamViewer Version 1.3">v1.3</span>
                 <div class="segmented" id="layoutSwitch" role="tablist" title="Layout (G)">
                     <button data-layout="1" title="Single view">
                         <svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/></svg>
@@ -73,6 +75,49 @@
         </header>
 
         <section class="stage" id="stage"></section>
+
+        <!-- ============ Telemetry Status Bar (CPU, RAM, Storage, FPS) ============ -->
+        <footer class="telemetry-bar" id="telemetryBar">
+            <div class="telemetry-group">
+                <div class="telemetry-pill" id="telCpu" title="Live Host CPU Utilization">
+                    <span class="telemetry-dot"></span>
+                    <span class="telemetry-label">CPU</span>
+                    <span class="telemetry-val" id="telCpuVal">--%</span>
+                    <div class="telemetry-meter"><div class="telemetry-meter-bar" id="telCpuBar" style="width: 0%"></div></div>
+                </div>
+
+                <div class="telemetry-pill" id="telRam" title="Physical RAM Utilization">
+                    <span class="telemetry-dot"></span>
+                    <span class="telemetry-label">RAM</span>
+                    <span class="telemetry-val" id="telRamVal">--%</span>
+                    <span class="telemetry-sub" id="telRamSub">-- / -- GB</span>
+                </div>
+
+                <div class="telemetry-pill" id="telStorage" title="Storage Drive Utilization">
+                    <span class="telemetry-dot"></span>
+                    <span class="telemetry-label">DISK</span>
+                    <span class="telemetry-val" id="telStorageVal">-- GB Free</span>
+                    <span class="telemetry-sub" id="telStorageSub">--% used</span>
+                </div>
+            </div>
+
+            <div class="telemetry-spacer"></div>
+
+            <div class="telemetry-group">
+                <div class="telemetry-pill live-fps" id="telFps" title="Real-time Stream Rendering Frame Rate">
+                    <span class="telemetry-dot pulse"></span>
+                    <span class="telemetry-label">FPS</span>
+                    <span class="telemetry-val" id="telFpsVal">-- FPS</span>
+                    <span class="telemetry-sub" id="telFpsSub">No active feed</span>
+                </div>
+
+                <div class="telemetry-pill live-net" id="telNet" title="Live Video Stream Network Throughput">
+                    <span class="telemetry-dot"></span>
+                    <span class="telemetry-label">NET</span>
+                    <span class="telemetry-val" id="telNetVal">-- KB/s</span>
+                </div>
+            </div>
+        </footer>
     </main>
 </div>
 
@@ -306,6 +351,9 @@
             <div><kbd>←</kbd> <kbd>→</kbd><span>Previous / next camera</span></div>
             <div><kbd>G</kbd><span>Cycle layout</span></div>
             <div><kbd>F</kbd><span>Fullscreen</span></div>
+            <div><kbd>+</kbd> <kbd>-</kbd><span>Zoom in / out (or Mouse Wheel)</span></div>
+            <div><kbd>0</kbd><span>Reset zoom (1×)</span></div>
+            <div><kbd>X</kbd><span>Clean mode (Hide controls)</span></div>
             <div><kbd>C</kbd><span>Save snapshot</span></div>
             <div><kbd>M</kbd><span>Mute / unmute</span></div>
             <div><kbd>H</kbd><span>Toggle HD / SD</span></div>
@@ -322,7 +370,7 @@
 
 <div class="toasts" id="toasts"></div>
 
-<script type="module" src="app.js?v=1.2"></script>
+<script type="module" src="app.js?v=1.3"></script>
 </body>
 </html>
 

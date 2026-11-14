@@ -60,6 +60,19 @@ kbd {
     box-shadow: 0 0 18px rgba(34, 211, 238, .6);
 }
 .brand-name { font-weight: 700; letter-spacing: .2px; font-size: 16px; }
+.version-pill {
+    font: 600 11px/1 ui-monospace, "Cascadia Code", monospace;
+    letter-spacing: .4px;
+    padding: 4px 8px;
+    border-radius: 999px;
+    background: rgba(34, 211, 238, .12);
+    border: 1px solid rgba(34, 211, 238, .28);
+    color: var(--accent);
+    white-space: nowrap;
+    flex: none;
+}
+.brand .version-pill { margin-left: auto; }
+.topbar-version { margin-right: 4px; }
 
 .search {
     display: flex; align-items: center; gap: 8px; padding: 0 10px;
@@ -202,9 +215,35 @@ kbd {
     background: #05080d; border: 1px solid var(--line);
     box-shadow: var(--shadow); min-height: 0;
 }
+.tile cam-player,
+.tile video {
+    transform-origin: center center;
+    will-change: transform;
+}
 .tile cam-player {
     position: absolute; inset: 0; display: block;
     opacity: 0; transition: opacity .35s var(--ease);
+}
+.tile video {
+    width: 100%;
+    height: 100%;
+    display: block;
+    object-fit: contain;
+    background: transparent;
+}
+.tile.zoom-animating cam-player,
+.tile.zoom-animating video {
+    transition: transform 0.22s cubic-bezier(0.16, 1, 0.3, 1);
+}
+.tile.is-zoomed {
+    cursor: grab;
+}
+.tile.is-panning {
+    cursor: grabbing !important;
+    user-select: none;
+}
+.tile.is-panning * {
+    user-select: none !important;
 }
 .tile cam-player.ready { opacity: 1; }
 .tile video { background: transparent; }
@@ -212,16 +251,32 @@ kbd {
 .tile-overlay {
     position: absolute; inset: 0; pointer-events: none;
     display: flex; flex-direction: column; justify-content: space-between;
+    z-index: 20; /* Keep UI controls above video and broadcast graphics */
 }
-.tile-top, .tile-bottom { display: flex; align-items: center; gap: 8px; padding: 12px 14px; }
+.tile-top, .tile-bottom { display: flex; align-items: center; gap: 8px; padding: 10px 14px; position: relative; z-index: 22; }
 .tile-top { background: linear-gradient(rgba(0, 0, 0, .55), transparent); }
 .tile-bottom {
     background: linear-gradient(transparent, rgba(0, 0, 0, .65));
-    opacity: 0; transform: translateY(6px); transition: all .2s var(--ease);
+    opacity: 0; transform: translateY(6px); transition: opacity .25s var(--ease), transform .25s var(--ease);
+    pointer-events: none;
 }
-.tile:hover .tile-bottom, .tile.show-controls .tile-bottom { opacity: 1; transform: none; }
+.tile:hover:not(.idle-hide) .tile-bottom, .tile.show-controls:not(.idle-hide) .tile-bottom { opacity: 1; transform: none; pointer-events: auto; }
+.tile.idle-hide .tile-bottom {
+    opacity: 0 !important;
+    transform: translateY(6px) !important;
+    pointer-events: none !important;
+}
 .tile-name { font-weight: 600; text-shadow: 0 1px 2px rgba(0, 0, 0, .6); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .tile-info { margin-left: auto; display: flex; gap: 6px; align-items: center; }
+
+/* When tile has an active graphic overlay: remove full-width dark gradients so broadcast overlays stay pristine */
+.tile.has-graphic-overlay .tile-top,
+.tile.has-graphic-overlay .tile-bottom {
+    background: none !important;
+}
+.tile.has-graphic-overlay .tile-name {
+    text-shadow: 0 1px 4px rgba(0, 0, 0, .9), 0 0 2px #000;
+}
 
 .badge {
     display: inline-flex; align-items: center; gap: 6px; height: 22px; padding: 0 8px;
@@ -231,17 +286,51 @@ kbd {
 }
 .badge.live { color: #fff; background: rgba(239, 68, 68, .85); border-color: transparent; }
 .badge.live::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: #fff; animation: pulse 1.6s infinite; }
-
-.controls { pointer-events: auto; display: flex; gap: 4px; margin-left: auto; }
-.ctrl {
-    height: 34px; min-width: 34px; padding: 0 10px; border-radius: 9px; border: 0;
-    display: inline-flex; align-items: center; justify-content: center; gap: 6px;
-    background: rgba(255, 255, 255, .08); backdrop-filter: blur(8px); color: #e2e8f0;
-    font-size: 12px; font-weight: 700; transition: background .15s;
+.badge.zoom-badge {
+    cursor: pointer;
+    background: rgba(14, 165, 233, 0.25);
+    border: 1px solid rgba(56, 189, 248, 0.45);
+    color: #38bdf8;
+    pointer-events: auto;
+    font-weight: 700;
+    transition: background 0.15s, border-color 0.15s, transform 0.15s;
+    user-select: none;
 }
-.ctrl:hover { background: rgba(255, 255, 255, .18); }
+.badge.zoom-badge:hover {
+    background: rgba(239, 68, 68, 0.25);
+    border-color: rgba(239, 68, 68, 0.5);
+    color: #f87171;
+    transform: scale(1.04);
+}
+
+.controls {
+    pointer-events: auto;
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    margin-left: auto;
+    background: rgba(11, 15, 25, 0.85);
+    backdrop-filter: blur(10px);
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    padding: 3px 5px;
+    border-radius: 12px;
+    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.5);
+    z-index: 25;
+}
+.ctrl {
+    height: 32px; min-width: 32px; padding: 0 8px; border-radius: 7px; border: 0;
+    display: inline-flex; align-items: center; justify-content: center; gap: 5px;
+    background: rgba(255, 255, 255, .08); backdrop-filter: blur(8px); color: #e2e8f0;
+    font-size: 11px; font-weight: 700; transition: background .15s, color .15s;
+}
+.ctrl:hover { background: rgba(255, 255, 255, .2); color: #fff; }
 .ctrl.on { color: var(--accent); }
-.ctrl svg { width: 17px; height: 17px; }
+.ctrl svg { width: 16px; height: 16px; }
+
+/* Clean Mode: hides UI controls completely */
+body.clean-mode .tile-overlay {
+    display: none !important;
+}
 
 /* state overlay (loading / error) */
 .tile-state {
@@ -451,21 +540,33 @@ kbd {
 .ptz-pad {
     position: absolute;
     right: 20px;
-    bottom: 60px;
-    z-index: 15;
+    bottom: 58px;
+    z-index: 30;
     pointer-events: auto;
-    width: 124px;
-    height: 124px;
-    border-radius: 50%;
-    background: rgba(15, 23, 42, 0.78);
+    width: 130px;
+    background: rgba(15, 23, 42, 0.9);
     backdrop-filter: blur(16px);
-    border: 1px solid rgba(255, 255, 255, 0.12);
-    box-shadow: 0 16px 36px rgba(0, 0, 0, 0.65), 0 0 0 1px rgba(255, 255, 255, 0.04);
-    display: grid;
-    place-items: center;
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    border-radius: 26px;
+    box-shadow: 0 16px 36px rgba(0, 0, 0, 0.65), 0 0 0 1px rgba(255, 255, 255, 0.05);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding: 10px 8px 10px;
+    gap: 8px;
     user-select: none;
     touch-action: none;
     animation: pop 0.2s var(--ease);
+}
+.ptz-dpad {
+    position: relative;
+    width: 114px;
+    height: 114px;
+    border-radius: 50%;
+    background: rgba(255, 255, 255, 0.04);
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    display: grid;
+    place-items: center;
 }
 .ptz-pad-close {
     position: absolute;
@@ -482,6 +583,7 @@ kbd {
     cursor: pointer;
     transition: all 0.15s;
     padding: 0;
+    z-index: 5;
 }
 .ptz-pad-close:hover {
     color: var(--text);
@@ -546,11 +648,98 @@ kbd {
     box-shadow: 0 0 14px rgba(34, 211, 238, 0.6);
 }
 
+.ptz-zoom-strip {
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+    width: 100%;
+    background: rgba(255, 255, 255, 0.06);
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    border-radius: 16px;
+    padding: 3px 5px;
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.3);
+    white-space: nowrap;
+    pointer-events: auto;
+}
+.ptz-zoom-btn {
+    height: 28px;
+    min-width: 28px;
+    padding: 0 6px;
+    border: 0;
+    border-radius: 14px;
+    background: rgba(255, 255, 255, 0.06);
+    color: #e2e8f0;
+    font-size: 11px;
+    font-weight: 700;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    transition: background 0.15s, color 0.15s;
+    user-select: none;
+}
+.ptz-zoom-btn:hover {
+    background: rgba(255, 255, 255, 0.18);
+    color: #fff;
+}
+.ptz-zoom-btn:active {
+    background: rgba(34, 211, 238, 0.3);
+    color: var(--accent);
+}
+.ptz-zoom-btn.reset {
+    font-family: ui-monospace, monospace;
+    font-size: 11px;
+    padding: 0 8px;
+    min-width: 32px;
+}
+.ptz-zoom-btn.reset.active {
+    background: rgba(14, 165, 233, 0.25);
+    color: var(--accent);
+}
+.ptz-zoom-btn svg {
+    width: 15px;
+    height: 15px;
+}
+
+.zoom-reset-ctrl {
+    font-family: ui-monospace, "Cascadia Code", monospace;
+    font-size: 11px;
+    color: var(--accent);
+    background: rgba(34, 211, 238, 0.15);
+    border: 1px solid rgba(34, 211, 238, 0.35);
+    padding: 0 7px;
+    height: 32px;
+}
+.zoom-reset-ctrl:hover {
+    background: rgba(239, 68, 68, 0.25);
+    border-color: rgba(239, 68, 68, 0.5);
+    color: #f87171;
+}
+
 .grid .ptz-pad {
-    width: 104px;
-    height: 104px;
+    width: 112px;
     right: 10px;
-    bottom: 10px;
+    bottom: 50px;
+    padding: 8px 6px 8px;
+    gap: 6px;
+}
+.grid .ptz-dpad {
+    width: 96px;
+    height: 96px;
+}
+.grid .ptz-btn { width: 30px; height: 30px; }
+.grid .ptz-btn svg { width: 15px; height: 15px; }
+.grid .ptz-center { width: 20px; height: 20px; }
+.grid .ptz-zoom-btn {
+    height: 24px;
+    min-width: 24px;
+    padding: 0 4px;
+}
+.grid .ptz-zoom-btn svg {
+    width: 13px;
+    height: 13px;
 }
 .grid .ptz-btn { width: 30px; height: 30px; }
 .grid .ptz-btn svg { width: 15px; height: 15px; }
@@ -1000,6 +1189,157 @@ kbd {
     color: var(--muted);
     font-size: 13px;
 }
+
+/* ================================================================ Telemetry Status Bar */
+.telemetry-bar {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    height: 42px;
+    padding: 0 20px;
+    background: rgba(11, 15, 23, 0.96);
+    border-top: 1px solid var(--line);
+    backdrop-filter: blur(14px);
+    font-size: 12px;
+    user-select: none;
+    flex-shrink: 0;
+    z-index: 10;
+}
+
+.telemetry-group {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+}
+.telemetry-group::-webkit-scrollbar { display: none; }
+
+.telemetry-spacer {
+    flex: 1;
+}
+
+.telemetry-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    padding: 4px 10px;
+    border-radius: 8px;
+    background: rgba(18, 26, 39, 0.7);
+    border: 1px solid var(--line);
+    color: var(--text);
+    white-space: nowrap;
+    transition: border-color 0.2s, background 0.2s;
+}
+.telemetry-pill:hover {
+    background: var(--panel-2);
+    border-color: rgba(34, 211, 238, 0.3);
+}
+
+.telemetry-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--accent);
+    box-shadow: 0 0 6px var(--accent);
+    flex-shrink: 0;
+}
+
+.telemetry-dot.pulse {
+    animation: telPulse 1.6s infinite;
+}
+@keyframes telPulse {
+    0%, 100% { opacity: 1; transform: scale(1); }
+    50% { opacity: 0.35; transform: scale(0.8); }
+}
+
+.telemetry-dot.warn {
+    background: var(--warn);
+    box-shadow: 0 0 6px var(--warn);
+}
+.telemetry-dot.danger {
+    background: var(--bad);
+    box-shadow: 0 0 6px var(--bad);
+}
+
+.telemetry-label {
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 0.8px;
+    color: var(--muted);
+    text-transform: uppercase;
+}
+
+.telemetry-val {
+    font-family: ui-monospace, "Cascadia Code", "Roboto Mono", monospace;
+    font-size: 12px;
+    font-weight: 700;
+    color: #f1f5f9;
+}
+
+.telemetry-sub {
+    font-size: 11px;
+    color: var(--dim);
+}
+
+.telemetry-meter {
+    width: 36px;
+    height: 4px;
+    border-radius: 2px;
+    background: rgba(255, 255, 255, 0.08);
+    overflow: hidden;
+    margin-left: 2px;
+}
+.telemetry-meter-bar {
+    height: 100%;
+    width: 0%;
+    background: var(--accent);
+    border-radius: 2px;
+    transition: width 0.4s ease, background-color 0.3s;
+}
+
+.telemetry-pill.live-fps {
+    background: rgba(14, 165, 233, 0.08);
+    border-color: rgba(14, 165, 233, 0.25);
+}
+.telemetry-pill.live-fps .telemetry-val {
+    color: var(--accent);
+}
+.telemetry-pill.live-fps.fps-good .telemetry-dot { background: var(--ok); box-shadow: 0 0 6px var(--ok); }
+.telemetry-pill.live-fps.fps-good .telemetry-val { color: var(--ok); }
+.telemetry-pill.live-fps.fps-warn .telemetry-dot { background: var(--warn); box-shadow: 0 0 6px var(--warn); }
+.telemetry-pill.live-fps.fps-warn .telemetry-val { color: var(--warn); }
+.telemetry-pill.live-fps.fps-bad .telemetry-dot { background: var(--bad); box-shadow: 0 0 6px var(--bad); }
+.telemetry-pill.live-fps.fps-bad .telemetry-val { color: var(--bad); }
+
+.telemetry-pill.live-net {
+    background: rgba(14, 165, 233, 0.08);
+    border-color: rgba(14, 165, 233, 0.25);
+}
+.telemetry-pill.live-net .telemetry-val {
+    color: var(--text);
+}
+.telemetry-pill.live-net.net-active .telemetry-dot {
+    background: var(--ok);
+    box-shadow: 0 0 6px var(--ok);
+    animation: telPulse 1.6s infinite;
+}
+.telemetry-pill.live-net.net-active .telemetry-val {
+    color: var(--accent);
+}
+
+@media (max-width: 768px) {
+    .telemetry-bar {
+        height: auto;
+        padding: 6px 12px;
+        flex-wrap: wrap;
+        gap: 6px;
+    }
+    .telemetry-sub {
+        display: none;
+    }
+}
+
 
 
 

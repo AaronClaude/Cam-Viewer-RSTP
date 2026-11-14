@@ -10,8 +10,10 @@ import json
 import logging
 import os
 import re
+import shutil
 import subprocess
 import sys
+import time
 import uuid
 from pathlib import Path
 from urllib.parse import quote
@@ -24,6 +26,7 @@ import onvif_ptz
 import overlay_manager
 import rtsp_probe
 import secret_store
+import system_metrics
 import virtual_cam
 
 import webbrowser
@@ -437,6 +440,13 @@ async def overlay_editor(request):
     return web.FileResponse(WEB_DIR / "overlay-editor.html")
 
 
+@routes.get("/api/system/stats")
+async def system_stats(request):
+    """Serve real-time live CPU, RAM, and Storage utilization metrics."""
+    metrics: system_metrics.SystemMetricsCollector = request.app["metrics"]
+    return web.json_response(metrics.get_metrics())
+
+
 @routes.get("/api/cameras")
 async def list_cameras(request):
     app = request.app
@@ -466,6 +476,8 @@ async def update_camera(request):
     if not old:
         raise web.HTTPNotFound(text="Camera not found.")
     cam = clean_camera_input(await request.json(), old)
+    onvif_ptz.clear_cache(old.get("host", ""), int(old.get("onvif_port", 2020)))
+    onvif_ptz.clear_cache(cam.get("host", ""), int(cam.get("onvif_port", 2020)))
     for name in stream_names(old).values():
         await app["go2rtc"].delete_stream(name)
     store.cameras[store.cameras.index(old)] = cam
@@ -488,6 +500,29 @@ async def delete_camera(request):
     store.cameras.remove(cam)
     store.save()
     app["status"].pop(cam["id"], None)
+
+    # Clean up any saved overlay files for this camera
+    ovl = cam.get("overlay")
+    if ovl and ovl.get("file_path"):
+        target_path = OVERLAYS_DIR / ovl["file_path"]
+        if target_path.is_file():
+            try:
+                target_path.unlink()
+            except Exception:
+                pass
+    try:
+        for f in OVERLAYS_DIR.glob(f"{cam['id']}_*"):
+            if f.is_file():
+                f.unlink(missing_ok=True)
+    except Exception:
+        pass
+    try:
+        for f in OVERLAYS_DIR.glob(f"{cam['id']}_*"):
+            if f.is_file():
+                f.unlink(missing_ok=True)
+    except Exception:
+        pass
+
     return web.json_response({"ok": True})
 
 
@@ -540,7 +575,7 @@ async def camera_ptz(request):
     host = cam.get("host", "")
     onvif_port = int(cam.get("onvif_port", 2020))
 
-    dx, dy = 0.0, 0.0
+    dx, dy, dz = 0.0, 0.0, 0.0
     if direction == "up":
         dy = 1.0   # ONVIF +Y is elevation (tilt up)
     elif direction == "down":
@@ -549,14 +584,18 @@ async def camera_ptz(request):
         dx = -1.0
     elif direction == "right":
         dx = 1.0
+    elif direction in ("zoom_in", "in"):
+        dz = 1.0   # ONVIF +Z is zoom in (tele)
+    elif direction in ("zoom_out", "out"):
+        dz = -1.0  # ONVIF -Z is zoom out (wide)
 
     ok = False
     if action == "stop":
         ok = await onvif_ptz.stop(host, user, pwd, onvif_port)
     elif action == "move":
-        ok = await onvif_ptz.continuous_move(host, user, pwd, dx * speed, dy * speed, onvif_port)
+        ok = await onvif_ptz.continuous_move(host, user, pwd, dx * speed, dy * speed, dz * speed, onvif_port)
     elif action == "step":
-        ok = await onvif_ptz.relative_move(host, user, pwd, dx * step_val, dy * step_val, onvif_port)
+        ok = await onvif_ptz.relative_move(host, user, pwd, dx * step_val, dy * step_val, dz * step_val, onvif_port)
 
     return web.json_response({"ok": ok})
 
@@ -611,6 +650,25 @@ async def create_custom_template(request):
     raw_fn = str(body.get("filename", "")).strip()
     clean_fn = re.sub(r"^[0-9a-fA-F]{8}_", "", raw_fn) if raw_fn else ""
 
+    # Generate or extract accurate preview SVG for the template
+    preview_svg = str(body.get("preview_svg", "")).strip()
+    if not preview_svg:
+        ovl_config = {
+            "type": ovl_t,
+            "file_path": preset_p or clean_p,
+            "filename": clean_fn or raw_fn,
+            "text_values": body.get("text_values", {}),
+            "element_styles": body.get("element_styles", {}),
+            "custom_texts": body.get("custom_texts", []),
+            "opacity": float(body.get("opacity", 1.0)),
+        }
+        try:
+            rendered = overlay_manager.render_overlay(ovl_config, OVERLAYS_DIR, TEMPLATES_DIR)
+            if rendered and "svg" in rendered[1]:
+                preview_svg = rendered[0].decode("utf-8", errors="ignore")
+        except Exception as e:
+            log.warning("Could not pre-render template preview: %s", e)
+
     new_tpl = {
         "id": tpl_id,
         "name": name,
@@ -622,12 +680,53 @@ async def create_custom_template(request):
         "element_styles": body.get("element_styles", {}),
         "custom_texts": body.get("custom_texts", []),
         "opacity": float(body.get("opacity", 1.0)),
+        "preview_svg": preview_svg,
         "created_at": time.time(),
     }
     tpls = await asyncio.to_thread(load_custom_templates)
     tpls.insert(0, new_tpl)
     await asyncio.to_thread(save_custom_templates, tpls)
     return web.json_response(new_tpl, status=201)
+
+
+@routes.get("/api/overlays/templates/{id}/thumb")
+async def custom_template_thumb(request):
+    """Serve the accurate rendered preview SVG or thumbnail for a saved template."""
+    tpl_id = request.match_info["id"]
+    tpls = await asyncio.to_thread(load_custom_templates)
+    tpl = next((t for t in tpls if t.get("id") == tpl_id), None)
+    if not tpl:
+        raise web.HTTPNotFound(text="Template not found.")
+
+    svg = tpl.get("preview_svg")
+    if not svg:
+        ovl_config = {
+            "type": tpl.get("type", "custom"),
+            "file_path": tpl.get("preset_path", ""),
+            "filename": tpl.get("filename", ""),
+            "text_values": tpl.get("text_values", {}),
+            "element_styles": tpl.get("element_styles", {}),
+            "custom_texts": tpl.get("custom_texts", []),
+            "opacity": float(tpl.get("opacity", 1.0)),
+        }
+        try:
+            rendered = await asyncio.to_thread(overlay_manager.render_overlay, ovl_config, OVERLAYS_DIR, TEMPLATES_DIR)
+            if rendered and "svg" in rendered[1]:
+                svg = rendered[0].decode("utf-8", errors="ignore")
+                tpl["preview_svg"] = svg
+                await asyncio.to_thread(save_custom_templates, tpls)
+        except Exception as e:
+            log.warning("Could not render thumbnail for template %s: %s", tpl_id, e)
+
+    if svg:
+        return web.Response(
+            body=svg.encode("utf-8"),
+            content_type="image/svg+xml",
+            headers={"Cache-Control": "no-cache"},
+        )
+
+    fallback = overlay_manager.generate_sample_template_svg(tpl.get("name", "Template"), tpl.get("category", "Custom"))
+    return web.Response(body=fallback.encode("utf-8"), content_type="image/svg+xml")
 
 
 @routes.delete("/api/overlays/templates/{id}")
@@ -747,6 +846,17 @@ async def upload_camera_overlay(request):
                 "custom_texts": body.get("custom_texts", []),
             }
 
+    if overlay:
+        old_ovl = cam.get("overlay")
+        if old_ovl and old_ovl.get("file_path") and old_ovl.get("file_path") != overlay.get("file_path"):
+            old_path = OVERLAYS_DIR / old_ovl["file_path"]
+            if old_path.is_file():
+                try:
+                    old_path.unlink()
+                except Exception:
+                    pass
+        overlay["_v"] = int(time.time() * 1000)
+
     cam["overlay"] = overlay
     store.save()
     return web.json_response(overlay, status=201)
@@ -795,6 +905,7 @@ async def update_camera_overlay(request):
     if "custom_texts" in body and isinstance(body["custom_texts"], list):
         ovl["custom_texts"] = body["custom_texts"]
 
+    ovl["_v"] = int(time.time() * 1000)
     cam["overlay"] = ovl
     store.save()
     return web.json_response(ovl)
@@ -816,6 +927,12 @@ async def delete_camera_overlay(request):
                 target_path.unlink()
             except Exception:
                 pass
+    try:
+        for f in OVERLAYS_DIR.glob(f"{cam['id']}_*"):
+            if f.is_file():
+                f.unlink(missing_ok=True)
+    except Exception:
+        pass
 
     cam["overlay"] = None
     store.save()
@@ -1010,6 +1127,7 @@ async def vcam_ws(request):
         pass
     finally:
         await ws.close()
+        vcam.reset_to_standby()
     return ws
 
 
@@ -1093,6 +1211,7 @@ async def status_loop(app):
 async def on_startup(app):
     OVERLAYS_DIR.mkdir(parents=True, exist_ok=True)
     await app["go2rtc"].start(app["store"])
+    app["metrics"].start()
     app["status_task"] = asyncio.create_task(status_loop(app))
     # Auto-start Virtual Camera output so Zoom / Teams can detect and select it immediately
     asyncio.create_task(asyncio.to_thread(app["vcam"].start))
@@ -1102,6 +1221,7 @@ async def on_startup(app):
 
 async def on_cleanup(app):
     app["status_task"].cancel()
+    app["metrics"].stop()
     await asyncio.to_thread(app["vcam"].stop)
     await asyncio.to_thread(virtual_cam.restore_virtual_camera_registered)
     await app["go2rtc"].stop()
@@ -1121,6 +1241,7 @@ def create_app() -> web.Application:
     app["status"] = {}
     app["go2rtc"] = Go2rtc()
     app["vcam"] = virtual_cam.VirtualCameraOutput()
+    app["metrics"] = system_metrics.SystemMetricsCollector(DATA_DIR)
     app.add_routes(routes)
     app.router.add_static("/", WEB_DIR)
     app.on_startup.append(on_startup)
@@ -1181,7 +1302,7 @@ if __name__ == "__main__":
    | |__| (_| | | | | | |   \\ V / | |  __/\\ V  V /  __/ |
     \\____\\__,_|_| |_| |_|    \\_/  |_|\\___| \\_/\\_/ \\___|_|
 
-     CamViewer v.1.2 — CCTV Camera Network Streamer
+     CamViewer v.1.3 — CCTV Camera Network Streamer
      Local Web UI : http://localhost:{PORT}
   ======================================================
 

@@ -27,6 +27,18 @@ function showToast(msg, duration = 3000) {
     }, duration);
 }
 
+function notifyOverlayUpdated(camId) {
+    if (!camId) return;
+    try {
+        const ch = new BroadcastChannel('camviewer_dual_monitor');
+        ch.postMessage({ type: 'OVERLAY_UPDATED', camId, timestamp: Date.now() });
+        ch.close();
+    } catch {}
+    try {
+        localStorage.setItem('cv_overlay_updated', JSON.stringify({ camId, timestamp: Date.now() }));
+    } catch {}
+}
+
 /* ================================================================ Color Helper */
 function toCleanHexColor(val, fallback = '#FFFFFF') {
     if (!val) return fallback;
@@ -70,10 +82,10 @@ function getSampleTemplateSvg(title = 'Title', category = 'Lower Third') {
         graphic = `
             <rect x="24" y="28" width="272" height="38" rx="5" fill="#0f172a" stroke="#2563eb" stroke-width="1.5"/>
             <rect x="24" y="28" width="80" height="38" rx="5" fill="#1e293b"/>
-            <text x="64" y="52" font-family="Segoe UI, Arial, sans-serif" font-size="12" font-weight="bold" fill="#38bdf8" text-anchor="middle">HOME</text>
-            <text x="135" y="53" font-family="Segoe UI, Arial, sans-serif" font-size="15" font-weight="bold" fill="#fbbf24" text-anchor="middle">0 - 0</text>
+            <text x="64" y="52" font-family="Arial, Helvetica, sans-serif" font-size="12" font-weight="bold" fill="#38bdf8" text-anchor="middle">HOME</text>
+            <text x="135" y="53" font-family="Arial, Helvetica, sans-serif" font-size="15" font-weight="bold" fill="#fbbf24" text-anchor="middle">0 - 0</text>
             <rect x="216" y="28" width="80" height="38" rx="5" fill="#1e293b"/>
-            <text x="256" y="52" font-family="Segoe UI, Arial, sans-serif" font-size="12" font-weight="bold" fill="#f87171" text-anchor="middle">AWAY</text>
+            <text x="256" y="52" font-family="Arial, Helvetica, sans-serif" font-size="12" font-weight="bold" fill="#f87171" text-anchor="middle">AWAY</text>
         `;
     } else if (isSocial) {
         graphic = `
@@ -86,8 +98,8 @@ function getSampleTemplateSvg(title = 'Title', category = 'Lower Third') {
         graphic = `
             <rect x="24" y="98" width="220" height="34" rx="4" fill="#2563eb"/>
             <rect x="24" y="136" width="150" height="22" rx="3" fill="#0f172a" stroke="#3b82f6" stroke-width="1"/>
-            <text x="36" y="121" font-family="Segoe UI, Arial, sans-serif" font-size="14" font-weight="bold" fill="#ffffff">${safeTitle}</text>
-            <text x="36" y="152" font-family="Segoe UI, Arial, sans-serif" font-size="10" font-weight="bold" fill="#93c5fd">${safeCat}</text>
+            <text x="36" y="121" font-family="Arial, Helvetica, sans-serif" font-size="14" font-weight="bold" fill="#ffffff">${safeTitle}</text>
+            <text x="36" y="152" font-family="Arial, Helvetica, sans-serif" font-size="10" font-weight="bold" fill="#93c5fd">${safeCat}</text>
         `;
     }
 
@@ -133,6 +145,7 @@ const state = {
     snapshotTimer: null,
     isDragging: false,
     dragStart: null,
+    repositionMode: false, // Reposition/drag mode on canvas (false = clean text-edit mode)
 };
 
 /* ================================================================ App Init */
@@ -365,6 +378,7 @@ async function applyPreset(presetPath, presetName = '') {
         renderPresetsGallery();
         renderTextDetectionAndLayers();
         updateLivePreview(true);
+        notifyOverlayUpdated(state.currentCam.id);
         showToast('Title template loaded!', 2500);
     } catch (e) {
         showToast(`Failed to apply template: ${e.message}`);
@@ -400,9 +414,7 @@ function renderSavedTemplatesGallery() {
 
     gallery.innerHTML = state.savedTemplates.map(tpl => {
         const fallback = getSampleTemplateSvg(tpl.name, tpl.category || 'Custom');
-        const thumbUrl = (tpl.preset_path || tpl.filename)
-            ? `/api/overlays/preset-thumb?path=${encodeURIComponent(tpl.preset_path || tpl.filename)}`
-            : fallback;
+        const thumbUrl = `/api/overlays/templates/${encodeURIComponent(tpl.id)}/thumb?t=${tpl.created_at || Date.now()}`;
         return `
             <div class="preset-card" data-tpl-id="${esc(tpl.id)}" title="${esc(tpl.name)}">
                 <div class="preset-thumb-wrap">
@@ -486,6 +498,7 @@ async function saveCurrentTemplate(name, category) {
             element_styles: state.elementStyles,
             custom_texts: state.customTexts,
             opacity: parseFloat($('#masterOpacitySlider').value) / 100,
+            preview_svg: state._currentPreviewSvg || '',
         };
 
         const saved = await api('/api/overlays/templates', {
@@ -554,6 +567,7 @@ async function applySavedTemplate(tpl) {
         renderPresetsGallery();
         renderTextDetectionAndLayers();
         updateLivePreview(true);
+        notifyOverlayUpdated(state.currentCam.id);
         showToast(`✓ Applied template "${tpl.name}"!`, 2500);
     } catch (e) {
         showToast(`Failed to apply template: ${e.message}`);
@@ -611,6 +625,7 @@ async function uploadGraphicFile(file) {
         renderCurrentGraphicTab();
         renderTextDetectionAndLayers();
         updateLivePreview(true);
+        notifyOverlayUpdated(state.currentCam.id);
         showToast(`Loaded ${file.name}`, 2500);
 
         // Switch tab to Current Graphic
@@ -684,17 +699,23 @@ function renderTextDetectionAndLayers() {
 
         html += `
             <div class="element-item ${isSelected ? 'active' : ''}" data-elem-id="${esc(id)}" data-elem-type="embedded">
-                <div class="element-item-left">
-                    <span class="element-type-tag">EMBEDDED</span>
-                    <div>
-                        <div class="element-item-name">${esc(elem.name)}</div>
-                        <div class="element-item-preview">${esc(currentVal || '(Empty)')}</div>
+                <div class="element-item-header">
+                    <div class="element-item-left">
+                        <span class="element-type-tag">EMBEDDED</span>
+                        <span class="element-item-name">${esc(elem.name)}</span>
+                    </div>
+                    <div class="element-item-actions">
+                        <button type="button" class="element-vis-btn" data-toggle-vis="${esc(id)}" data-elem-type="embedded" title="${isVisible ? 'Hide element' : 'Show element'}">
+                            ${isVisible ? '👁' : '🚫'}
+                        </button>
                     </div>
                 </div>
-                <div class="element-item-actions">
-                    <button type="button" class="element-vis-btn" data-toggle-vis="${esc(id)}" data-elem-type="embedded" title="${isVisible ? 'Hide element' : 'Show element'}">
-                        ${isVisible ? '👁' : '🚫'}
-                    </button>
+                <div class="element-item-input-wrap">
+                    <input type="text" class="element-direct-input"
+                           data-elem-id="${esc(id)}"
+                           data-elem-type="embedded"
+                           value="${esc(currentVal)}"
+                           placeholder="Type ${esc(elem.name)} text here…">
                 </div>
             </div>
         `;
@@ -708,17 +729,23 @@ function renderTextDetectionAndLayers() {
 
         html += `
             <div class="element-item ${isSelected ? 'active' : ''}" data-elem-id="${esc(id)}" data-elem-type="custom">
-                <div class="element-item-left">
-                    <span class="element-type-tag" style="background: rgba(37, 99, 235, 0.25); color: #93c5fd;">CUSTOM</span>
-                    <div>
-                        <div class="element-item-name">${esc(cust.name || cust.text || 'Custom Text')}</div>
-                        <div class="element-item-preview">${esc(cust.text || '(Empty)')}</div>
+                <div class="element-item-header">
+                    <div class="element-item-left">
+                        <span class="element-type-tag" style="background: rgba(37, 99, 235, 0.25); color: #93c5fd;">CUSTOM</span>
+                        <span class="element-item-name">${esc(cust.name || cust.text || 'Custom Text')}</span>
+                    </div>
+                    <div class="element-item-actions">
+                        <button type="button" class="element-vis-btn" data-toggle-vis="${esc(id)}" data-elem-type="custom" title="${isVisible ? 'Hide element' : 'Show element'}">
+                            ${isVisible ? '👁' : '🚫'}
+                        </button>
                     </div>
                 </div>
-                <div class="element-item-actions">
-                    <button type="button" class="element-vis-btn" data-toggle-vis="${esc(id)}" data-elem-type="custom" title="${isVisible ? 'Hide element' : 'Show element'}">
-                        ${isVisible ? '👁' : '🚫'}
-                    </button>
+                <div class="element-item-input-wrap">
+                    <input type="text" class="element-direct-input"
+                           data-elem-id="${esc(id)}"
+                           data-elem-type="custom"
+                           value="${esc(cust.text || '')}"
+                           placeholder="Type custom text here…">
                 </div>
             </div>
         `;
@@ -733,8 +760,46 @@ function renderTextDetectionAndLayers() {
     // Attach click listeners to element cards
     $$('.element-item', list).forEach(item => {
         item.addEventListener('click', e => {
-            if (e.target.closest('.element-vis-btn')) return;
-            selectLayer(item.dataset.elemId, item.dataset.elemType);
+            if (e.target.closest('.element-vis-btn') || e.target.closest('.element-direct-input')) return;
+            selectLayer(item.dataset.elemId, item.dataset.elemType, true);
+        });
+    });
+
+    // Attach direct text editing input listeners
+    $$('.element-direct-input', list).forEach(input => {
+        input.addEventListener('focus', () => {
+            const id = input.dataset.elemId;
+            const type = input.dataset.elemType;
+            if (state.activeElementId !== id || state.activeElementType !== type) {
+                selectLayer(id, type, false);
+            }
+        });
+
+        input.addEventListener('input', e => {
+            const val = e.target.value;
+            const id = input.dataset.elemId;
+            const type = input.dataset.elemType;
+
+            if (type === 'custom') {
+                const cust = state.customTexts.find(c => c.id === id);
+                if (cust) cust.text = val;
+            } else {
+                state.textValues[id] = val;
+            }
+
+            if (state.activeElementId === id && state.activeElementType === type) {
+                const inspVal = $('#inspTextVal');
+                if (inspVal && inspVal.value !== val) {
+                    inspVal.value = val;
+                }
+            }
+
+            const canvasLabel = $(`#canvasInteractiveLayer [data-elem-id="${id}"][data-elem-type="${type}"] .drag-text-label, #canvasInteractiveLayer [data-elem-id="${id}"][data-elem-type="${type}"] .canvas-text-label`);
+            if (canvasLabel) {
+                canvasLabel.textContent = val || id;
+            }
+
+            updateLivePreview();
         });
     });
 
@@ -766,7 +831,7 @@ function toggleLayerVisibility(id, type) {
 }
 
 /* ================================================================ Layer Selection & Inspector */
-function selectLayer(id, type) {
+function selectLayer(id, type, shouldFocus = false) {
     state.activeElementId = id;
     state.activeElementType = type;
 
@@ -777,6 +842,14 @@ function selectLayer(id, type) {
 
     populateInspector();
     renderCanvasInteractiveHandles();
+
+    if (shouldFocus) {
+        const directInput = $(`.element-direct-input[data-elem-id="${id}"][data-elem-type="${type}"]`);
+        if (directInput && document.activeElement !== directInput) {
+            directInput.focus();
+            directInput.select();
+        }
+    }
 }
 
 function deselectLayer() {
@@ -906,6 +979,8 @@ function populateInspector() {
     });
 
     updatePositionPresetButtons(style.position_preset);
+    const repoChk = $('#inspEnableDragCheckbox');
+    if (repoChk) repoChk.checked = !!state.repositionMode;
 }
 
 function updatePositionPresetButtons(activePreset) {
@@ -920,32 +995,107 @@ function renderCanvasInteractiveHandles() {
     if (!layer) return;
     layer.innerHTML = '';
 
-    const addHandle = (id, type, name, style, isVisible) => {
+    const canvas = $('#stageCanvas');
+    const canvasRect = canvas ? canvas.getBoundingClientRect() : { width: 960, height: 540 };
+    const scale = canvasRect.height > 0 ? (canvasRect.height / 1080) : 0.5;
+
+    const addTarget = (id, type, name, style, isVisible, elemRef) => {
         if (!isVisible) return;
-        const x = style.x != null ? style.x : 50;
-        const y = style.y != null ? style.y : 90;
-        const align = style.align || 'center';
+
+        // 1. Get the actual text content (NOT the schema variable name!)
+        let currentText = '';
+        if (type === 'custom') {
+            currentText = style?.text || 'Custom Text';
+        } else {
+            currentText = state.textValues[id] ?? elemRef?.default ?? elemRef?.name ?? '';
+        }
+        if (!currentText || !currentText.trim()) {
+            currentText = name || 'Text';
+        }
+
+        // 2. Position: calculate default template coords if not overridden
+        let x = style.x;
+        let y = style.y;
+        const align = (style.align || elemRef?.align || 'center').toLowerCase();
+
+        if (x == null || y == null) {
+            if (elemRef && elemRef.location && Array.isArray(elemRef.location)) {
+                const locX = elemRef.location[0] || 0;
+                const locY = elemRef.location[1] || 0;
+                const dimW = (elemRef.dimensions && elemRef.dimensions[0]) || 0;
+                const dimH = (elemRef.dimensions && elemRef.dimensions[1]) || 0;
+                if (x == null) {
+                    if (align.includes('center') || align.includes('middle')) {
+                        x = ((locX + dimW / 2) / 1920) * 100;
+                    } else if (align.includes('right') || align.includes('end')) {
+                        x = ((locX + dimW) / 1920) * 100;
+                    } else {
+                        x = (locX / 1920) * 100;
+                    }
+                }
+                if (y == null) {
+                    y = ((locY + dimH / 2) / 1080) * 100;
+                }
+            } else {
+                if (x == null) x = 50;
+                if (y == null) y = 90;
+            }
+        }
+
+        // Clamp coordinates
+        x = Math.max(0, Math.min(100, Math.round(x * 10) / 10));
+        y = Math.max(0, Math.min(100, Math.round(y * 10) / 10));
+
+        // Transform anchor based on text align
+        let transform = 'translate(-50%, -50%)';
+        if (align === 'left' || align === 'start') transform = 'translate(0%, -50%)';
+        if (align === 'right' || align === 'end') transform = 'translate(-100%, -50%)';
+
+        // 3. Scaled typography matching the text
+        const rawSize = style.font_size || elemRef?.size || 48;
+        const scaledFontSize = Math.max(11, Math.round(rawSize * scale));
+        const fontFamily = style.font_family || elemRef?.font || 'Arial';
+        const isBold = style.bold != null ? !!style.bold : (elemRef?.bold ?? false);
+        const isItalic = style.italic != null ? !!style.italic : (elemRef?.italic ?? false);
+        const isUpper = (style.upper || style.uppercase) != null ? !!(style.upper || style.uppercase) : (elemRef?.uppercase ?? false);
+
+        const isSelected = state.activeElementId === id && state.activeElementType === type;
 
         const box = document.createElement('div');
-        box.className = `drag-handle-box ${state.activeElementId === id && state.activeElementType === type ? 'selected' : ''}`;
         box.dataset.elemId = id;
         box.dataset.elemType = type;
-
-        // Position handle according to X, Y percentages and text-anchor
-        let transform = 'translate(-50%, -50%)';
-        if (align === 'left') transform = 'translate(0%, -50%)';
-        if (align === 'right') transform = 'translate(-100%, -50%)';
-
         box.style.left = `${x}%`;
         box.style.top = `${y}%`;
         box.style.transform = transform;
-        box.innerHTML = `<span style="font-size: 10px; font-weight: 600; background: rgba(0,0,0,0.65); padding: 2px 4px; border-radius: 2px; color: #fff;">${esc(name)}</span>`;
+        box.style.fontFamily = fontFamily;
+        box.style.fontSize = `${scaledFontSize}px`;
+        box.style.fontWeight = isBold ? '700' : '400';
+        box.style.fontStyle = isItalic ? 'italic' : 'normal';
+        box.style.textTransform = isUpper ? 'uppercase' : 'none';
+        box.style.textAlign = align;
 
-        box.addEventListener('mousedown', e => {
-            e.stopPropagation();
-            selectLayer(id, type);
-            startDragging(e, id, type);
-        });
+        if (state.repositionMode) {
+            // Drag to Move Mode: Render the text itself with a grab cursor & selection border
+            box.className = `drag-text-box ${isSelected ? 'selected' : ''}`;
+            box.title = `Drag to reposition "${currentText}"`;
+            box.innerHTML = `<span class="drag-text-label">${esc(currentText)}</span>`;
+
+            box.addEventListener('mousedown', e => {
+                e.stopPropagation();
+                selectLayer(id, type);
+                startDragging(e, id, type, box, x, y);
+            });
+        } else {
+            // Clean Text Edit Mode: Hit target matching text bounding box
+            box.className = `canvas-text-hit-target ${isSelected ? 'selected' : ''}`;
+            box.title = `Click to edit "${currentText}"`;
+            box.innerHTML = `<span class="canvas-text-label">${esc(currentText)}</span>`;
+
+            box.addEventListener('click', e => {
+                e.stopPropagation();
+                selectLayer(id, type, true);
+            });
+        }
 
         layer.appendChild(box);
     };
@@ -953,26 +1103,34 @@ function renderCanvasInteractiveHandles() {
     // 1. Embedded items
     (state.overlay?.text_elements || []).forEach(elem => {
         const style = state.elementStyles[elem.name] || {};
-        addHandle(elem.name, 'embedded', elem.name, style, style.visible !== false);
+        addTarget(elem.name, 'embedded', elem.name, style, style.visible !== false, elem);
     });
 
     // 2. Custom items
     state.customTexts.forEach(cust => {
-        addHandle(cust.id, 'custom', cust.text || 'Custom Text', cust, cust.visible !== false);
+        addTarget(cust.id, 'custom', cust.text || 'Custom Text', cust, cust.visible !== false, cust);
     });
 }
 
-function startDragging(e, id, type) {
+function startDragging(e, id, type, dragBox, initialX, initialY) {
     state.isDragging = true;
     const canvas = $('#stageCanvas');
     const tooltip = $('#dragTooltip');
-    tooltip.hidden = false;
+    if (tooltip) tooltip.hidden = false;
+
+    if (dragBox) dragBox.classList.add('is-dragging');
+
+    const currentRect = canvas.getBoundingClientRect();
+    const startMouseX = ((e.clientX - currentRect.left) / currentRect.width) * 100;
+    const startMouseY = ((e.clientY - currentRect.top) / currentRect.height) * 100;
+    const offsetDeltaX = startMouseX - initialX;
+    const offsetDeltaY = startMouseY - initialY;
 
     const onMouseMove = moveEvent => {
         if (!state.isDragging) return;
-        const currentRect = canvas.getBoundingClientRect();
-        let posX = ((moveEvent.clientX - currentRect.left) / currentRect.width) * 100;
-        let posY = ((moveEvent.clientY - currentRect.top) / currentRect.height) * 100;
+        const rect = canvas.getBoundingClientRect();
+        let posX = (((moveEvent.clientX - rect.left) / rect.width) * 100) - offsetDeltaX;
+        let posY = (((moveEvent.clientY - rect.top) / rect.height) * 100) - offsetDeltaY;
 
         // Clamp to 0 - 100%
         posX = Math.max(0, Math.min(100, Math.round(posX * 2) / 2));
@@ -986,25 +1144,35 @@ function startDragging(e, id, type) {
         }
 
         // Update UI
-        $('#inspPosX').value = posX;
-        $('#inspPosXVal').textContent = posX;
-        $('#inspPosY').value = posY;
-        $('#inspPosYVal').textContent = posY;
+        const posXInput = $('#inspPosX');
+        const posXVal = $('#inspPosXVal');
+        const posYInput = $('#inspPosY');
+        const posYVal = $('#inspPosYVal');
+        if (posXInput) posXInput.value = posX;
+        if (posXVal) posXVal.textContent = posX;
+        if (posYInput) posYInput.value = posY;
+        if (posYVal) posYVal.textContent = posY;
         updatePositionPresetButtons(null);
 
         // Update tooltip
-        tooltip.textContent = `X: ${posX.toFixed(1)}% | Y: ${posY.toFixed(1)}%`;
+        if (tooltip) tooltip.textContent = `X: ${posX.toFixed(1)}% | Y: ${posY.toFixed(1)}%`;
 
-        // Update dragged handle position
-        renderCanvasInteractiveHandles();
+        // Smooth real-time visual tracking of the text
+        if (dragBox) {
+            dragBox.style.left = `${posX}%`;
+            dragBox.style.top = `${posY}%`;
+        }
+
         updateLivePreview();
     };
 
     const onMouseUp = () => {
         state.isDragging = false;
-        tooltip.hidden = true;
+        if (tooltip) tooltip.hidden = true;
+        if (dragBox) dragBox.classList.remove('is-dragging');
         window.removeEventListener('mousemove', onMouseMove);
         window.removeEventListener('mouseup', onMouseUp);
+        renderCanvasInteractiveHandles();
         updateLivePreview(true);
     };
 
@@ -1038,6 +1206,7 @@ async function updateLivePreview(immediate = false) {
                 const mime = res.headers.get('content-type') || '';
                 if (mime.includes('svg')) {
                     const svgText = await res.text();
+                    state._currentPreviewSvg = svgText;
                     const blob = new Blob([svgText], { type: 'image/svg+xml' });
                     if (img._prevUrl) URL.revokeObjectURL(img._prevUrl);
                     img._prevUrl = URL.createObjectURL(blob);
@@ -1090,6 +1259,7 @@ async function saveOverlayToCamera() {
         });
 
         state.overlay = updated;
+        notifyOverlayUpdated(state.currentCam.id);
         showToast('✓ Overlay saved directly to camera!', 3000);
     } catch (e) {
         showToast(`Save failed: ${e.message}`);
@@ -1113,6 +1283,7 @@ async function removeGraphicOverlay() {
         renderCurrentGraphicTab();
         renderTextDetectionAndLayers();
         updateLivePreview(true);
+        notifyOverlayUpdated(state.currentCam.id);
         showToast('Overlay removed from camera.', 2500);
     } catch (e) {
         showToast(`Remove failed: ${e.message}`);
@@ -1293,8 +1464,44 @@ function setupEventListeners() {
             } else {
                 canvas.style.width = `${z}%`;
             }
+            setTimeout(renderCanvasInteractiveHandles, 60);
         });
     });
+
+    window.addEventListener('resize', () => {
+        renderCanvasInteractiveHandles();
+    });
+
+    // Reposition Mode toggle (canvas toolbar and inspector checkbox)
+    const repoBtn = $('#repositionModeBtn');
+    const repoCheckbox = $('#inspEnableDragCheckbox');
+    const updateRepositionModeUi = () => {
+        if (repoBtn) {
+            repoBtn.classList.toggle('active', state.repositionMode);
+            const label = $('#repositionModeLabel');
+            if (label) {
+                label.textContent = state.repositionMode ? 'Drag to Move: On' : 'Drag to Move: Off';
+            }
+        }
+        if (repoCheckbox) {
+            repoCheckbox.checked = state.repositionMode;
+        }
+        renderCanvasInteractiveHandles();
+    };
+
+    if (repoBtn) {
+        repoBtn.addEventListener('click', () => {
+            state.repositionMode = !state.repositionMode;
+            updateRepositionModeUi();
+        });
+    }
+
+    if (repoCheckbox) {
+        repoCheckbox.addEventListener('change', e => {
+            state.repositionMode = e.target.checked;
+            updateRepositionModeUi();
+        });
+    }
 
     // Inspector Two-Way Bindings:
     // 1. Text input
@@ -1306,7 +1513,17 @@ function setupEventListeners() {
         } else {
             state.textValues[state.activeElementId] = val;
         }
-        renderTextDetectionAndLayers();
+        // Two-way sync: update the direct input in the list without destroying DOM focus
+        const directInput = $(`.element-direct-input[data-elem-id="${state.activeElementId}"][data-elem-type="${state.activeElementType}"]`);
+        if (directInput && directInput.value !== val) {
+            directInput.value = val;
+        }
+
+        const canvasLabel = $(`#canvasInteractiveLayer [data-elem-id="${state.activeElementId}"][data-elem-type="${state.activeElementType}"] .drag-text-label, #canvasInteractiveLayer [data-elem-id="${state.activeElementId}"][data-elem-type="${state.activeElementType}"] .canvas-text-label`);
+        if (canvasLabel) {
+            canvasLabel.textContent = val || state.activeElementId;
+        }
+
         updateLivePreview();
     });
 
@@ -1332,7 +1549,46 @@ function setupEventListeners() {
         }
     });
 
-    // 3. Font Size slider
+    // 3. Font Size slider & Up/Down Stepper Buttons
+    const changeFontSize = (delta) => {
+        const slider = $('#inspFontSize');
+        if (!slider) return;
+        let sz = parseInt(slider.value, 10) || 48;
+        sz = Math.max(12, Math.min(180, sz + delta));
+        slider.value = sz;
+        $('#inspFontSizeVal').textContent = sz;
+        const style = getActiveStyle();
+        if (style) {
+            style.font_size = sz;
+            updateLivePreview();
+        }
+    };
+
+    function bindStepperHold(btn, delta) {
+        if (!btn) return;
+        let timer = null;
+        let interval = null;
+        const start = (e) => {
+            e.preventDefault();
+            changeFontSize(delta);
+            timer = setTimeout(() => {
+                interval = setInterval(() => changeFontSize(delta), 60);
+            }, 300);
+        };
+        const stop = () => {
+            clearTimeout(timer);
+            clearInterval(interval);
+        };
+        btn.addEventListener('mousedown', start);
+        btn.addEventListener('touchstart', start, { passive: false });
+        ['mouseup', 'mouseleave', 'touchend', 'touchcancel'].forEach(ev => {
+            btn.addEventListener(ev, stop);
+        });
+    }
+
+    bindStepperHold($('#inspFontSizeDown'), -1);
+    bindStepperHold($('#inspFontSizeUp'), 1);
+
     $('#inspFontSize').addEventListener('input', e => {
         const sz = parseInt(e.target.value, 10);
         $('#inspFontSizeVal').textContent = sz;

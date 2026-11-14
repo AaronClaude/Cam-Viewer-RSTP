@@ -109,22 +109,34 @@ function updateMonitorOverlay(cam = state.currentCam) {
         }
     }
 
+    const sig = hasOverlay
+        ? `${cam.id}|${cam.overlay._v || 0}|${cam.overlay.file_path || ''}|${cam.overlay.opacity ?? 1}|${state.aspect || 'contain'}|${JSON.stringify(cam.overlay.text_values || {})}|${JSON.stringify(cam.overlay.custom_texts || [])}|${JSON.stringify(cam.overlay.element_styles || {})}`
+        : 'off';
+
     if (hasOverlay) {
-        const url = `/api/cameras/${cam.id}/overlay/render?t=${cam.overlay._v || Date.now()}`;
-        el.overlayImg.src = url;
         el.overlayImg.style.opacity = cam.overlay.opacity ?? 1;
         el.overlayImg.style.objectFit = state.aspect || 'contain';
 
-        const img = new Image();
-        img.crossOrigin = 'anonymous';
-        img.src = url;
-        img.onload = () => {
-            currentOverlayImage = img;
-        };
-    } else {
+        if (el.overlayImg.dataset.ovlSig !== sig || !currentOverlayImage) {
+            el.overlayImg.dataset.ovlSig = sig;
+            const url = `/api/cameras/${cam.id}/overlay/render?t=${cam.overlay._v || Date.now()}`;
+            el.overlayImg.src = url;
+
+            const img = new Image();
+            img.crossOrigin = 'anonymous';
+            img.src = url;
+            img.onload = () => {
+                if (el.overlayImg.dataset.ovlSig === sig) {
+                    currentOverlayImage = img;
+                }
+            };
+        }
+    } else if (el.overlayImg.dataset.ovlSig !== 'off') {
+        el.overlayImg.dataset.ovlSig = 'off';
         el.overlayImg.src = '';
         currentOverlayImage = null;
     }
+    applyMonitorZoom({ smooth: false });
 }
 
 function toggleOverlay() {
@@ -191,6 +203,7 @@ function loadCamera(cam, quality = state.quality, { force = false } = {}) {
         player.video.style.objectFit = state.aspect;
         player.video.play().catch(() => {});
     }
+    applyMonitorZoom({ smooth: false });
 
     // Safety fallback timer if HD stream hangs or is rejected by camera
     if (quality === 'hd' && cam.streams?.sd && !state._fallbackTried) {
@@ -198,7 +211,7 @@ function loadCamera(cam, quality = state.quality, { force = false } = {}) {
             if (player.state !== 'playing' && !state._fallbackTried) {
                 state._fallbackTried = true;
                 console.warn(`[DualMonitor] HD stream timeout for ${cam.name}, switching to SD...`);
-                playStream(cam, 'sd', true);
+                loadCamera(cam, 'sd', { force: true });
             }
         }, 5000);
     }
@@ -216,11 +229,12 @@ function onPlayerState({ state: s, message, transport, resolution }) {
             el.player.video.muted = state.muted;
             el.player.video.style.objectFit = state.aspect;
         }
+        applyMonitorZoom({ smooth: false });
     } else if (s === 'error' && state.quality === 'hd' && state.currentCam?.streams?.sd && !state._fallbackTried) {
         if (el.player?._connectTimer) clearTimeout(el.player._connectTimer);
         state._fallbackTried = true;
         console.warn(`[DualMonitor] HD stream failed for ${state.currentCam.name}, falling back to SD...`);
-        playStream(state.currentCam, 'sd', true);
+        loadCamera(state.currentCam, 'sd', { force: true });
         return;
     } else if (s === 'buffering' || s === 'loading') {
         el.liveBadge.hidden = true;
@@ -438,6 +452,31 @@ function drawVideoToVcamCanvas(v) {
     vcamCtx.fillStyle = '#000';
     vcamCtx.fillRect(0, 0, cw, ch);
 
+    const isZoomed = monitorZoom.zoom > 1.02;
+    if (isZoomed) {
+        vcamCtx.save();
+        const cx = cw / 2;
+        const cy = ch / 2;
+        const rect = el.stage?.getBoundingClientRect();
+        const rw = rect?.width || cw;
+        const rh = rect?.height || ch;
+        let ratioX = cw / rw;
+        let ratioY = ch / rh;
+        if (state.aspect === 'cover') {
+            const cssScale = Math.max(rw / vw, rh / vh);
+            const vcamScale = Math.max(cw / vw, ch / vh);
+            ratioX = ratioY = (vcamScale / cssScale) || 1;
+        } else if (state.aspect !== 'fill') {
+            const cssScale = Math.min(rw / vw, rh / vh);
+            const vcamScale = Math.min(cw / vw, ch / vh);
+            ratioX = ratioY = (vcamScale / cssScale) || 1;
+        }
+        vcamCtx.translate(cx, cy);
+        vcamCtx.translate(monitorZoom.panX * ratioX, monitorZoom.panY * ratioY);
+        vcamCtx.scale(monitorZoom.zoom, monitorZoom.zoom);
+        vcamCtx.translate(-cx, -cy);
+    }
+
     if (state.aspect === 'fill') {
         vcamCtx.drawImage(v, 0, 0, cw, ch);
     } else if (state.aspect === 'cover') {
@@ -451,6 +490,10 @@ function drawVideoToVcamCanvas(v) {
         const dw = vw * scale;
         const dh = vh * scale;
         vcamCtx.drawImage(v, (cw - dw) / 2, (ch - dh) / 2, dw, dh);
+    }
+
+    if (isZoomed) {
+        vcamCtx.restore();
     }
 
     if (state.currentCam?.overlay?.enabled && state.overlayVisible && currentOverlayImage && currentOverlayImage.complete && currentOverlayImage.naturalWidth > 0) {
@@ -609,6 +652,7 @@ function setupSync() {
                         type: 'ACTIVE_STATE',
                         camera: data.camera,
                         quality: data.quality || 'hd',
+                        zoom: data.zoom || null,
                         allCameras: state.cameras,
                     });
                 }
@@ -656,9 +700,32 @@ function handleSyncMessage(data) {
     if (data.type === 'ACTIVE_STATE') {
         if (data.allCameras && Array.isArray(data.allCameras)) {
             state.cameras = data.allCameras;
+            updateSelectorUI();
         }
+        let camChanged = false;
         if (data.camera) {
+            camChanged = !state.currentCam || state.currentCam.id !== data.camera.id;
             loadCamera(data.camera, data.quality || state.quality);
+        } else if (state.cameras.length === 0) {
+            state.currentCam = null;
+            state.currentStream = '';
+            if (el.player) {
+                el.player.destroy();
+                el.player = null;
+            }
+            updateHeaderUI();
+            updateMonitorOverlay(null);
+            showState('error', 'No cameras configured', 'Add a camera in CamViewer to start streaming');
+        }
+        if (data.zoom && (camChanged || data.zoom.syncZoom === true)) {
+            const rect = el.stage?.getBoundingClientRect();
+            const sw = rect?.width || 1280;
+            const sh = rect?.height || 720;
+            monitorZoom.zoom = Number(data.zoom.zoom) || 1.0;
+            monitorZoom.panX = (data.zoom.panRatioX != null) ? (Number(data.zoom.panRatioX) * sw) : (Number(data.zoom.panX) || 0);
+            monitorZoom.panY = (data.zoom.panRatioY != null) ? (Number(data.zoom.panRatioY) * sh) : (Number(data.zoom.panY) || 0);
+            clampMonitorPan();
+            applyMonitorZoom({ smooth: false });
         }
     }
 }
@@ -685,13 +752,116 @@ el.overlayBtn?.addEventListener('click', toggleOverlay);
 el.vcamBtn?.addEventListener('click', toggleVirtualCamera);
 el.cleanBtn.addEventListener('click', toggleCleanMode);
 el.fullBtn.addEventListener('click', toggleFullscreen);
+$('#zoomInBtn')?.addEventListener('click', () => stepMonitorZoom('in'));
+$('#zoomOutBtn')?.addEventListener('click', () => stepMonitorZoom('out'));
 
 el.prevCamBtn.addEventListener('click', () => stepCamera(-1));
 el.nextCamBtn.addEventListener('click', () => stepCamera(1));
 el.camSelect.addEventListener('change', e => switchCameraById(e.target.value));
 
-// Double click anywhere on stage toggles fullscreen (or exits clean mode)
-el.stage.addEventListener('dblclick', () => {
+/* ================================================================ Monitor Zoom & Pan */
+const monitorZoom = { zoom: 1.0, panX: 0, panY: 0 };
+let isPanningMonitor = false;
+let monitorPanStartX = 0, monitorPanStartY = 0;
+let monitorPanStartPanX = 0, monitorPanStartPanY = 0;
+let monitorDragDist = 0;
+
+function clampMonitorPan() {
+    if (monitorZoom.zoom <= 1.02) {
+        monitorZoom.panX = 0;
+        monitorZoom.panY = 0;
+        return;
+    }
+    const rect = el.stage.getBoundingClientRect();
+    const w = rect.width || 1280;
+    const h = rect.height || 720;
+    const maxPanX = (w * (monitorZoom.zoom - 1)) / 2;
+    const maxPanY = (h * (monitorZoom.zoom - 1)) / 2;
+    monitorZoom.panX = Math.max(-maxPanX, Math.min(maxPanX, monitorZoom.panX));
+    monitorZoom.panY = Math.max(-maxPanY, Math.min(maxPanY, monitorZoom.panY));
+}
+
+function applyMonitorZoom({ smooth = false } = {}) {
+    const video = el.player?.video || $('video', el.stage);
+    if (smooth) {
+        if (el.player) el.player.style.transition = 'transform 0.22s cubic-bezier(0.16, 1, 0.3, 1)';
+        if (video) video.style.transition = 'transform 0.22s cubic-bezier(0.16, 1, 0.3, 1)';
+        setTimeout(() => {
+            if (el.player) el.player.style.transition = '';
+            if (video) video.style.transition = '';
+        }, 240);
+    }
+    if (el.graphicOverlay) {
+        el.graphicOverlay.style.transform = '';
+        el.graphicOverlay.style.transformOrigin = '';
+        el.graphicOverlay.style.transition = '';
+    }
+    if (monitorZoom.zoom <= 1.02) {
+        monitorZoom.zoom = 1.0;
+        monitorZoom.panX = 0;
+        monitorZoom.panY = 0;
+        if (el.player?.setTransform) {
+            el.player.setTransform('');
+        } else {
+            if (el.player) { el.player.style.transform = ''; el.player.style.transformOrigin = ''; }
+            if (video) { video.style.transform = ''; video.style.transformOrigin = ''; }
+        }
+        el.stage?.classList.remove('is-zoomed');
+    } else {
+        const t = `translate(${monitorZoom.panX.toFixed(1)}px, ${monitorZoom.panY.toFixed(1)}px) scale(${monitorZoom.zoom.toFixed(3)})`;
+        if (el.player?.setTransform) {
+            el.player.setTransform(t);
+        } else {
+            if (el.player) {
+                el.player.style.transform = '';
+                el.player.style.transformOrigin = '';
+            }
+            if (video) {
+                video.style.transform = t;
+                video.style.transformOrigin = 'center center';
+            }
+        }
+        el.stage?.classList.add('is-zoomed');
+    }
+}
+
+function resetMonitorZoom(smooth = true) {
+    monitorZoom.zoom = 1.0;
+    monitorZoom.panX = 0;
+    monitorZoom.panY = 0;
+    applyMonitorZoom({ smooth });
+    showOsd('Zoom: 1.0× (Reset)', state.quality);
+}
+
+function stepMonitorZoom(direction = 'in', factor = 1.25) {
+    let newZoom = direction === 'in' ? monitorZoom.zoom * factor : monitorZoom.zoom / factor;
+    newZoom = Math.max(1.0, Math.min(8.0, newZoom));
+    if (newZoom <= 1.03) {
+        resetMonitorZoom(true);
+    } else {
+        monitorZoom.zoom = newZoom;
+        clampMonitorPan();
+        applyMonitorZoom({ smooth: true });
+        showOsd(`Zoom: ${monitorZoom.zoom.toFixed(1)}×`, state.quality);
+    }
+
+    if (state.currentCam?.id) {
+        const onvifDir = direction === 'in' ? 'zoom_in' : 'zoom_out';
+        fetch(`/api/cameras/${state.currentCam.id}/ptz`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ action: 'step', direction: onvifDir, speed: 0.4, step: 0.08 })
+        }).catch(() => {});
+    }
+}
+
+// Double click anywhere on stage toggles fullscreen (or resets zoom if zoomed)
+el.stage.addEventListener('dblclick', e => {
+    if (monitorZoom.zoom > 1.05) {
+        e.stopPropagation();
+        resetMonitorZoom(true);
+        return;
+    }
     if (state.cleanMode) {
         toggleCleanMode();
     } else {
@@ -699,11 +869,85 @@ el.stage.addEventListener('dblclick', () => {
     }
 });
 
+// Interactive digital zoom (mouse wheel)
+el.stage.addEventListener('wheel', e => {
+    e.preventDefault();
+    const rect = el.stage.getBoundingClientRect();
+    if (!rect.width || !rect.height) return;
+
+    const cx = rect.left + rect.width / 2;
+    const cy = rect.top + rect.height / 2;
+    const mx = e.clientX - cx;
+    const my = e.clientY - cy;
+
+    const oldZoom = monitorZoom.zoom;
+    const factor = e.deltaY < 0 ? 1.18 : (1 / 1.18);
+    let newZoom = Math.max(1.0, Math.min(8.0, oldZoom * factor));
+
+    if (newZoom <= 1.03) {
+        resetMonitorZoom(true);
+        return;
+    }
+
+    const scaleRatio = newZoom / oldZoom;
+    monitorZoom.panX = (monitorZoom.panX - mx) * scaleRatio + mx;
+    monitorZoom.panY = (monitorZoom.panY - my) * scaleRatio + my;
+    monitorZoom.zoom = newZoom;
+
+    clampMonitorPan();
+    applyMonitorZoom();
+    showOsd(`Zoom: ${monitorZoom.zoom.toFixed(1)}×`, state.quality);
+}, { passive: false });
+
+el.stage.addEventListener('pointerdown', e => {
+    if (e.button !== 0) return;
+    if (e.target.closest('button, input, select, .monitor-bar')) return;
+    if (monitorZoom.zoom <= 1.02) return;
+
+    isPanningMonitor = true;
+    monitorPanStartX = e.clientX;
+    monitorPanStartY = e.clientY;
+    monitorPanStartPanX = monitorZoom.panX;
+    monitorPanStartPanY = monitorZoom.panY;
+    monitorDragDist = 0;
+    el.stage.classList.add('is-panning');
+    el.stage.setPointerCapture?.(e.pointerId);
+});
+
+window.addEventListener('pointermove', e => {
+    if (!isPanningMonitor) return;
+    const dx = e.clientX - monitorPanStartX;
+    const dy = e.clientY - monitorPanStartY;
+    monitorDragDist += Math.hypot(dx, dy);
+    monitorZoom.panX = monitorPanStartPanX + dx;
+    monitorZoom.panY = monitorPanStartPanY + dy;
+    clampMonitorPan();
+    applyMonitorZoom();
+});
+
+window.addEventListener('pointerup', e => {
+    if (!isPanningMonitor) return;
+    isPanningMonitor = false;
+    el.stage.classList.remove('is-panning');
+    el.stage.releasePointerCapture?.(e.pointerId);
+});
+
 /* ================================================================ Keyboard */
 document.addEventListener('keydown', e => {
     if (e.target.matches('input, select, textarea')) return;
 
     switch (e.key.toLowerCase()) {
+        case '+':
+        case '=':
+            stepMonitorZoom('in');
+            break;
+        case '-':
+        case '_':
+            stepMonitorZoom('out');
+            break;
+        case '0':
+            resetMonitorZoom(true);
+            break;
         case 'f':
             toggleFullscreen();
             break;
@@ -777,7 +1021,14 @@ document.addEventListener('keydown', e => {
                 if (saved) {
                     try {
                         const parsed = JSON.parse(saved);
-                        if (parsed.camera) loadCamera(parsed.camera, parsed.quality || state.quality);
+                        if (parsed.camera) {
+                            if (parsed.zoom) {
+                                monitorZoom.zoom = Number(parsed.zoom.zoom) || 1.0;
+                                monitorZoom.panX = Number(parsed.zoom.panX) || 0;
+                                monitorZoom.panY = Number(parsed.zoom.panY) || 0;
+                            }
+                            loadCamera(parsed.camera, parsed.quality || state.quality);
+                        }
                     } catch {}
                 }
                 if (!state.currentCam && state.cameras.length > 0) {

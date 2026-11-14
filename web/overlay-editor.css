@@ -382,6 +382,13 @@ body.studio-body {
     min-height: 90px;
     max-height: 90px;
     background: #090d16;
+    background-image: 
+        linear-gradient(45deg, #131b2a 25%, transparent 25%), 
+        linear-gradient(-45deg, #131b2a 25%, transparent 25%), 
+        linear-gradient(45deg, transparent 75%, #131b2a 75%), 
+        linear-gradient(-45deg, transparent 75%, #131b2a 75%);
+    background-size: 10px 10px;
+    background-position: 0 0, 0 5px, 5px -5px, -5px 0px;
     overflow: hidden;
     position: relative;
     display: flex;
@@ -394,7 +401,7 @@ body.studio-body {
 .preset-thumb-wrap img {
     width: 100%;
     height: 100%;
-    object-fit: cover;
+    object-fit: contain;
     display: block;
 }
 
@@ -609,6 +616,39 @@ body.studio-body {
     color: var(--studio-text-muted);
 }
 
+.stage-toolbar-tools {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.stage-tool-btn {
+    background: rgba(255, 255, 255, 0.05);
+    border: 1px solid var(--studio-border);
+    color: var(--studio-text-muted);
+    font-size: 11px;
+    padding: 3px 9px;
+    border-radius: 4px;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    transition: all 0.15s;
+    user-select: none;
+}
+
+.stage-tool-btn:hover {
+    color: #fff;
+    background: rgba(255, 255, 255, 0.12);
+}
+
+.stage-tool-btn.active {
+    color: #fff;
+    background: var(--studio-accent);
+    border-color: var(--studio-accent);
+    box-shadow: 0 0 10px rgba(37, 99, 235, 0.4);
+}
+
 .stage-zoom-controls {
     display: flex;
     gap: 4px;
@@ -718,30 +758,74 @@ body.studio-body {
 .guide-crosshair::before { top: 9px; left: 0; width: 20px; height: 1px; }
 .guide-crosshair::after { left: 9px; top: 0; height: 20px; width: 1px; }
 
-/* Interactive Drag Nodes */
+/* Interactive Canvas Overlay */
 .canvas-interactive-layer {
     pointer-events: auto;
 }
 
-.drag-handle-box {
+/* Move handle: The text itself with a clean broadcast selection boundary */
+.drag-text-box {
     position: absolute;
-    cursor: move;
-    border: 1px dashed transparent;
-    padding: 4px;
-    border-radius: 4px;
-    transition: border-color 0.15s;
+    cursor: grab;
     user-select: none;
+    padding: 3px 8px;
+    border-radius: 4px;
+    border: 1.5px dashed rgba(59, 130, 246, 0.8);
+    background: rgba(37, 99, 235, 0.16);
+    box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.4), 0 4px 12px rgba(0, 0, 0, 0.4);
+    color: #ffffff;
+    text-shadow: 0 1px 3px rgba(0, 0, 0, 0.9);
+    z-index: 25;
+    transition: border-color 0.15s, background-color 0.15s;
+    display: inline-block;
+    box-sizing: border-box;
+    white-space: pre-wrap;
+    line-height: 1.15;
 }
 
-.drag-handle-box:hover {
-    border-color: rgba(255, 255, 255, 0.4);
-    background: rgba(255, 255, 255, 0.04);
+.drag-text-box:hover {
+    border-color: #60a5fa;
+    background: rgba(37, 99, 235, 0.28);
+    cursor: grab;
 }
 
-.drag-handle-box.selected {
-    border-color: var(--studio-accent);
-    background: rgba(37, 99, 235, 0.12);
-    box-shadow: 0 0 0 1px var(--studio-accent);
+.drag-text-box.selected {
+    border-color: #93c5fd;
+    border-style: solid;
+    background: rgba(37, 99, 235, 0.25);
+    box-shadow: 0 0 0 2px var(--studio-accent), 0 6px 16px rgba(0, 0, 0, 0.6);
+}
+
+.drag-text-box.is-dragging {
+    cursor: grabbing !important;
+    opacity: 0.95;
+    border-color: #ffffff;
+    box-shadow: 0 0 20px rgba(59, 130, 246, 0.8);
+    z-index: 50;
+}
+
+/* Passive text hit target (clean text editing mode) */
+.canvas-text-hit-target {
+    position: absolute;
+    cursor: text;
+    border: 1px dashed transparent;
+    padding: 3px 8px;
+    border-radius: 4px;
+    transition: all 0.15s;
+    user-select: none;
+    z-index: 10;
+    white-space: pre-wrap;
+    line-height: 1.15;
+    color: transparent; /* Transparent so underlying rendered graphic text shows cleanly */
+}
+
+.canvas-text-hit-target:hover {
+    border-color: rgba(37, 99, 235, 0.5);
+    background: rgba(37, 99, 235, 0.08);
+}
+
+.canvas-text-hit-target.selected {
+    border-color: rgba(37, 99, 235, 0.4);
 }
 
 .drag-coord-tooltip {
@@ -817,11 +901,11 @@ body.studio-body {
 /* Elements List */
 .text-elements-list {
     padding: 8px 14px;
-    max-height: 180px;
+    max-height: 250px;
     overflow-y: auto;
     display: flex;
     flex-direction: column;
-    gap: 6px;
+    gap: 8px;
     border-bottom: 1px solid var(--studio-border);
 }
 
@@ -831,20 +915,27 @@ body.studio-body {
     border-radius: 6px;
     padding: 8px 10px;
     display: flex;
-    align-items: center;
-    justify-content: space-between;
+    flex-direction: column;
+    gap: 6px;
     cursor: pointer;
     font-size: 12px;
-    transition: all 0.2s;
+    transition: border-color 0.15s, background 0.15s;
 }
 
 .element-item:hover {
-    border-color: rgba(255, 255, 255, 0.2);
+    border-color: rgba(255, 255, 255, 0.25);
 }
 
 .element-item.active {
     border-color: var(--studio-accent);
-    background: rgba(37, 99, 235, 0.1);
+    background: rgba(37, 99, 235, 0.08);
+}
+
+.element-item-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
 }
 
 .element-item-left {
@@ -855,11 +946,44 @@ body.studio-body {
 }
 
 .element-item-name {
-    font-weight: 500;
+    font-weight: 600;
     color: #fff;
+    font-size: 12px;
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
+}
+
+.element-item-input-wrap {
+    width: 100%;
+}
+
+.element-direct-input {
+    width: 100%;
+    background: rgba(0, 0, 0, 0.35);
+    border: 1px solid var(--studio-border);
+    border-radius: 4px;
+    padding: 6px 8px;
+    color: #fff;
+    font-size: 12px;
+    font-family: inherit;
+    box-sizing: border-box;
+    transition: border-color 0.15s, background 0.15s;
+}
+
+.element-direct-input:hover {
+    border-color: rgba(255, 255, 255, 0.25);
+}
+
+.element-direct-input:focus {
+    outline: none;
+    border-color: var(--studio-accent);
+    background: rgba(0, 0, 0, 0.65);
+    box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.25);
+}
+
+.element-direct-input::placeholder {
+    color: var(--studio-text-muted);
 }
 
 .element-item-preview {
@@ -1076,7 +1200,45 @@ body.studio-body {
     box-shadow: 0 0 6px rgba(255, 255, 255, 0.4);
 }
 
-/* Range Sliders */
+/* Range Sliders & Steppers */
+.stepper-range-wrap {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    width: 100%;
+}
+
+.stepper-range-wrap input[type="range"] {
+    flex: 1;
+    min-width: 0;
+}
+
+.stepper-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 28px;
+    height: 28px;
+    border-radius: 6px;
+    background: var(--studio-bg-dark, #131b2a);
+    border: 1px solid var(--studio-border, rgba(255, 255, 255, 0.1));
+    color: var(--studio-text, #f1f5f9);
+    cursor: pointer;
+    transition: background 0.15s, border-color 0.15s, transform 0.05s;
+    flex-shrink: 0;
+    padding: 0;
+}
+
+.stepper-btn:hover {
+    background: var(--studio-hover, #1e293b);
+    border-color: var(--studio-accent, #38bdf8);
+    color: var(--studio-accent, #38bdf8);
+}
+
+.stepper-btn:active {
+    transform: scale(0.92);
+}
+
 input[type="range"] {
     width: 100%;
     accent-color: var(--studio-accent);

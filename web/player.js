@@ -40,6 +40,10 @@ class CamPlayer extends VideoRTC {
         this.video.setAttribute('autoplay', '');
         this.video.setAttribute('disablepictureinpicture', '');
         this.video.style.objectFit = this.getAttribute('fit') || 'contain';
+        this.video.style.transformOrigin = this._pendingTransformOrigin || 'center center';
+        if (this._pendingTransform) {
+            this.video.style.transform = this._pendingTransform;
+        }
 
         // Auto-resume if browser tries to pause video while unfocused/idle
         this.video.addEventListener('pause', () => {
@@ -58,6 +62,18 @@ class CamPlayer extends VideoRTC {
         if (this.video) this.video.style.objectFit = fit;
     }
 
+    setTransform(transformStr, origin = 'center center') {
+        this._pendingTransform = transformStr;
+        this._pendingTransformOrigin = origin;
+        // Keep the custom element wrapper un-transformed so transforms do not multiply
+        this.style.transform = '';
+        this.style.transformOrigin = '';
+        if (this.video) {
+            this.video.style.transform = transformStr;
+            this.video.style.transformOrigin = transformStr ? origin : '';
+        }
+    }
+
     setMuted(muted) {
         if (this.video) {
             this.video.muted = muted;
@@ -67,8 +83,33 @@ class CamPlayer extends VideoRTC {
 
     onconnect() {
         const ok = super.onconnect();
-        if (ok) this._emit('loading');
+        if (ok) {
+            this._wsBytesReceived = 0;
+            if (this.ws) {
+                this.ws.addEventListener('message', ev => {
+                    const len = ev.data?.byteLength || ev.data?.size || ev.data?.length || 0;
+                    this._wsBytesReceived = (this._wsBytesReceived || 0) + len;
+                });
+            }
+            this._emit('loading');
+        }
         return ok;
+    }
+
+    async getBytesReceived() {
+        if (this.pc) {
+            try {
+                const stats = await this.pc.getStats();
+                let bytes = 0;
+                stats.forEach(r => {
+                    if (r.type === 'inbound-rtp' && typeof r.bytesReceived === 'number') {
+                        bytes += r.bytesReceived;
+                    }
+                });
+                if (bytes > 0) return bytes;
+            } catch {}
+        }
+        return this._wsBytesReceived || 0;
     }
 
     onopen() {
@@ -116,6 +157,8 @@ class CamPlayer extends VideoRTC {
         clearInterval(this._thumbTimer);
         if (this.reconnectTID) clearTimeout(this.reconnectTID);
         this.reconnectTID = 0;
+        if (this.disconnectTID) clearTimeout(this.disconnectTID);
+        this.disconnectTID = 0;
         if (this.video) this.ondisconnect();
         this.remove();
     }

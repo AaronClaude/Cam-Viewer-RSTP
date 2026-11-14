@@ -14,7 +14,7 @@
     <!-- Video container (fills window) -->
     <div class="video-stage" id="videoStage">
         <div class="cam-graphic-overlay monitor-overlay" id="monitorGraphicOverlay" hidden>
-            <img id="monitorOverlayImg" alt="Camera Overlay">
+            <img id="monitorOverlayImg" crossorigin="anonymous" alt="Camera Overlay">
         </div>
     </div>
 
@@ -86,6 +86,16 @@
         </div>
 
         <div class="bottom-right">
+            <button class="ctrl" id="zoomInBtn" title="Zoom In (+)">
+                <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.35-4.35M11 8v6M8 11h6"/></svg>
+                <span>ZOOM +</span>
+            </button>
+
+            <button class="ctrl" id="zoomOutBtn" title="Zoom Out (−)">
+                <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.35-4.35M8 11h6"/></svg>
+                <span>ZOOM −</span>
+            </button>
+
             <button class="ctrl" id="aspectBtn" title="Aspect Ratio: Contain / Cover / Fill (A)">
                 <svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M7 9v6M17 9v6"/></svg>
                 <span id="aspectLabel">FIT</span>

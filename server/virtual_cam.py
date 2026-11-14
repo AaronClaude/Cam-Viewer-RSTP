@@ -317,6 +317,13 @@ class VirtualCameraOutput:
                 ready_event.set()
                 while not self._stop_event.is_set():
                     with self._lock:
+                        if self._last_frame_ts > 0.0 and (time.monotonic() - self._last_frame_ts > 3.0):
+                            self._latest_frame = _make_standby_frame(
+                                f"CamViewer — {self.camera_title}",
+                                "Stream Inactive",
+                                "Open Dual Monitor in CamViewer to stream live video",
+                            )
+                            self._last_frame_ts = 0.0
                         frame = self._latest_frame
                     cam.send(frame)
                     cam.sleep_until_next_frame()

@@ -329,10 +329,12 @@ def to_web_hex(val: str | None, fallback: str = "#FFFFFF") -> str:
 def resolve_font_stack(font_name: str | None) -> str:
     """Map any broadcast font name (Gotham, Bebas, Century Gothic, etc.) to a resilient CSS font stack."""
     if not font_name or not str(font_name).strip() or str(font_name).strip().lower() in ("none", "null"):
-        return "Segoe UI, Roboto, Helvetica, Arial, sans-serif"
+        return "Arial, Helvetica, sans-serif"
     f = str(font_name).strip().strip("'\"")
     f_lower = f.lower()
 
+    if f_lower in ("arial", "arial standard", "default"):
+        return "Arial, Helvetica, sans-serif"
     if f_lower in ("gotham", "gotham bold", "gotham-bold", "gotham medium", "gotham light"):
         return f"'{f}', 'Montserrat', 'Proxima Nova', 'Segoe UI', sans-serif"
     if f_lower in ("bebas", "bebas neue", "bebasneue"):
@@ -366,7 +368,7 @@ def resolve_font_stack(font_name: str | None) -> str:
     if f_lower in ("jetbrains mono", "roboto mono", "consolas", "courier new"):
         return f"'{f}', 'Consolas', 'Courier New', monospace"
 
-    return f"'{f}', Segoe UI, Roboto, Helvetica, Arial, sans-serif"
+    return f"'{f}', Arial, Helvetica, sans-serif"
 
 
 GOOGLE_FONTS_SVG_STYLE = """
@@ -498,7 +500,7 @@ def extract_gtzip_text_elements(file_path: Path) -> list[dict]:
                         if inner_tb is not None:
                             val = inner_tb.attrib.get("Text") or ""
 
-                font = elem.attrib.get("FontFamily") or "Segoe UI"
+                font = elem.attrib.get("FontFamily") or "Arial"
                 font_stack = resolve_font_stack(font)
 
                 raw_size = elem.attrib.get("FontSize", "48")
@@ -618,10 +620,10 @@ def generate_sample_template_svg(title: str, category: str = "Title") -> str:
         graphic = """
         <rect x="24" y="28" width="272" height="38" rx="5" fill="#0f172a" stroke="#2563eb" stroke-width="1.5"/>
         <rect x="24" y="28" width="80" height="38" rx="5" fill="#1e293b"/>
-        <text x="64" y="52" font-family="Segoe UI, Arial, sans-serif" font-size="12" font-weight="bold" fill="#38bdf8" text-anchor="middle">HOME</text>
-        <text x="135" y="53" font-family="Segoe UI, Arial, sans-serif" font-size="15" font-weight="bold" fill="#fbbf24" text-anchor="middle">0 - 0</text>
+        <text x="64" y="52" font-family="Arial, Helvetica, sans-serif" font-size="12" font-weight="bold" fill="#38bdf8" text-anchor="middle">HOME</text>
+        <text x="135" y="53" font-family="Arial, Helvetica, sans-serif" font-size="15" font-weight="bold" fill="#fbbf24" text-anchor="middle">0 - 0</text>
         <rect x="216" y="28" width="80" height="38" rx="5" fill="#1e293b"/>
-        <text x="256" y="52" font-family="Segoe UI, Arial, sans-serif" font-size="12" font-weight="bold" fill="#f87171" text-anchor="middle">AWAY</text>
+        <text x="256" y="52" font-family="Arial, Helvetica, sans-serif" font-size="12" font-weight="bold" fill="#f87171" text-anchor="middle">AWAY</text>
         """
     elif is_social:
         graphic = """
@@ -634,8 +636,8 @@ def generate_sample_template_svg(title: str, category: str = "Title") -> str:
         graphic = f"""
         <rect x="24" y="98" width="220" height="34" rx="4" fill="#2563eb"/>
         <rect x="24" y="136" width="150" height="22" rx="3" fill="#0f172a" stroke="#3b82f6" stroke-width="1"/>
-        <text x="36" y="121" font-family="Segoe UI, Arial, sans-serif" font-size="14" font-weight="bold" fill="#ffffff">{safe_title}</text>
-        <text x="36" y="152" font-family="Segoe UI, Arial, sans-serif" font-size="10" font-weight="bold" fill="#93c5fd">{safe_cat}</text>
+        <text x="36" y="121" font-family="Arial, Helvetica, sans-serif" font-size="14" font-weight="bold" fill="#ffffff">{safe_title}</text>
+        <text x="36" y="152" font-family="Arial, Helvetica, sans-serif" font-size="10" font-weight="bold" fill="#93c5fd">{safe_cat}</text>
         """
 
     return f"""<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 180" width="100%" height="100%">
@@ -1366,8 +1368,14 @@ def render_overlay(
             return None
 
     if ovl_type == "gtzip" or file_path.suffix.lower() == ".gtzip":
-        svg_str = gtzip_to_svg(file_path, text_values, element_styles, custom_texts)
-        return (svg_str.encode("utf-8"), "image/svg+xml")
+        try:
+            svg_str = gtzip_to_svg(file_path, text_values, element_styles, custom_texts)
+            return (svg_str.encode("utf-8"), "image/svg+xml")
+        except Exception as e:
+            log.warning("Failed to render gtzip %s: %s", file_path, e)
+            title = Path(overlay.get("filename", file_path.stem)).stem
+            sample = generate_sample_template_svg(title, "Title Template")
+            return (sample.encode("utf-8"), "image/svg+xml")
     else:
         # Regular image (PNG, JPG, SVG, WebP, GIF)
         if custom_texts:

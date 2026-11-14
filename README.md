@@ -4,12 +4,12 @@ A simple, modern web viewer for RTSP/IP CCTV cameras (Tapo, Hikvision, Dahua, Re
 
 ## Quick Start (Standalone Executable)
 
-Simply double-click **[`CamViewer_v.1.2.exe`](file:///c:/Users/MCGI%20CAINTA/Documents/GitHub/Cam-Viewer-RSTP/CamViewer_v.1.2.exe)**!
+Simply double-click **[`CamViewer_v.1.3.exe`](file:///c:/Users/MCGI%20CAINTA/Documents/GitHub/Cam-Viewer-RSTP/CamViewer_v.1.3.exe)**!
 - It will start the background video relay.
 - It automatically opens your default web browser to <http://localhost:8080>.
 - To exit, close the console window or press `Ctrl + C`.
 
-*(Optional)* You can also create a desktop shortcut to `CamViewer_v.1.2.exe` for one-click access.
+*(Optional)* You can also create a desktop shortcut to `CamViewer_v.1.3.exe` for one-click access.
 
 ## Run from Source (Developers)
 

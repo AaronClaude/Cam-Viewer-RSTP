@@ -9,6 +9,14 @@ from aiohttp import ClientSession, ClientTimeout
 
 # Cache successful (endpoint, profile_token) per (host, port) to avoid repeated discovery overhead
 _DISCOVERED: dict[tuple[str, int], tuple[str, str]] = {}
+# Cache fixed-lens cameras that do not support ONVIF Zoom so we don't stall pan/tilt or flood timeouts
+_ZOOM_UNSUPPORTED: set[tuple[str, int]] = set()
+
+
+def clear_cache(host: str, port: int = 2020) -> None:
+    key = (host, port)
+    _DISCOVERED.pop(key, None)
+    _ZOOM_UNSUPPORTED.discard(key)
 
 COMMON_ENDPOINTS = ["/onvif/ptz_service", "/onvif/ptz", "/onvif/PTZ"]
 COMMON_PROFILES = ["profile_1", "ProfileToken001", "Profile001", "Profile_1", "Profile1", "000", "001"]
@@ -50,20 +58,36 @@ def _build_envelope(user: str, pwd: str, body_xml: str) -> bytes:
     return soap.encode('utf-8')
 
 
-def _body_relative(profile: str, x: float, y: float) -> str:
+def _body_relative(profile: str, x: float, y: float, z: float = 0.0) -> str:
+    parts = []
+    if abs(x) > 0.0001 or abs(y) > 0.0001:
+        parts.append(f'<PanTilt xmlns="http://www.onvif.org/ver10/schema" x="{x:.3f}" y="{y:.3f}"/>')
+    if abs(z) > 0.0001:
+        parts.append(f'<Zoom xmlns="http://www.onvif.org/ver10/schema" x="{z:.3f}"/>')
+    if not parts:
+        parts.append(f'<PanTilt xmlns="http://www.onvif.org/ver10/schema" x="{x:.3f}" y="{y:.3f}"/>')
+    inner = "".join(parts)
     return f"""<RelativeMove xmlns="http://www.onvif.org/ver20/ptz/wsdl">
       <ProfileToken>{_esc(profile)}</ProfileToken>
       <Translation>
-        <PanTilt xmlns="http://www.onvif.org/ver10/schema" x="{x:.3f}" y="{y:.3f}"/>
+        {inner}
       </Translation>
     </RelativeMove>"""
 
 
-def _body_continuous(profile: str, x: float, y: float) -> str:
+def _body_continuous(profile: str, x: float, y: float, z: float = 0.0) -> str:
+    parts = []
+    if abs(x) > 0.0001 or abs(y) > 0.0001:
+        parts.append(f'<PanTilt xmlns="http://www.onvif.org/ver10/schema" x="{x:.3f}" y="{y:.3f}"/>')
+    if abs(z) > 0.0001:
+        parts.append(f'<Zoom xmlns="http://www.onvif.org/ver10/schema" x="{z:.3f}"/>')
+    if not parts:
+        parts.append(f'<PanTilt xmlns="http://www.onvif.org/ver10/schema" x="{x:.3f}" y="{y:.3f}"/>')
+    inner = "".join(parts)
     return f"""<ContinuousMove xmlns="http://www.onvif.org/ver20/ptz/wsdl">
       <ProfileToken>{_esc(profile)}</ProfileToken>
       <Velocity>
-        <PanTilt xmlns="http://www.onvif.org/ver10/schema" x="{x:.3f}" y="{y:.3f}"/>
+        {inner}
       </Velocity>
     </ContinuousMove>"""
 
@@ -85,8 +109,10 @@ async def _send_soap(session: ClientSession, url: str, data: bytes) -> bool:
         return False
 
 
-async def ptz_execute(host: str, port: int, user: str, pwd: str, body_builder, timeout: float = 2.5) -> bool:
+async def ptz_execute(host: str, port: int, user: str, pwd: str, body_builder, timeout: float = 2.5, is_zoom: bool = False) -> bool:
     key = (host, port)
+    if is_zoom and key in _ZOOM_UNSUPPORTED:
+        return False
     h = f"[{host}]" if ":" in host and not host.startswith("[") else host
     async with ClientSession(timeout=ClientTimeout(total=timeout, sock_connect=1.2, sock_read=1.5)) as session:
         # 1. Try cached successful configuration first
@@ -96,6 +122,10 @@ async def ptz_execute(host: str, port: int, user: str, pwd: str, body_builder, t
             soap_data = _build_envelope(user, pwd, body_builder(profile))
             if await _send_soap(session, url, soap_data):
                 return True
+            if is_zoom:
+                # Pan/Tilt endpoint works, so zoom itself is unsupported on this fixed-lens camera
+                _ZOOM_UNSUPPORTED.add(key)
+                return False
             # Invalidate cache if failed
             _DISCOVERED.pop(key, None)
 
@@ -107,15 +137,19 @@ async def ptz_execute(host: str, port: int, user: str, pwd: str, body_builder, t
                 if await _send_soap(session, url, soap_data):
                     _DISCOVERED[key] = (endpoint, profile)
                     return True
+        if is_zoom:
+            _ZOOM_UNSUPPORTED.add(key)
     return False
 
 
-async def relative_move(host: str, user: str, pwd: str, x: float, y: float, port: int = 2020) -> bool:
-    return await ptz_execute(host, port, user, pwd, lambda prof: _body_relative(prof, x, y))
+async def relative_move(host: str, user: str, pwd: str, x: float, y: float, z: float = 0.0, port: int = 2020) -> bool:
+    is_zoom = abs(z) > 0.0001 and abs(x) <= 0.0001 and abs(y) <= 0.0001
+    return await ptz_execute(host, port, user, pwd, lambda prof: _body_relative(prof, x, y, z), is_zoom=is_zoom)
 
 
-async def continuous_move(host: str, user: str, pwd: str, x: float, y: float, port: int = 2020) -> bool:
-    return await ptz_execute(host, port, user, pwd, lambda prof: _body_continuous(prof, x, y))
+async def continuous_move(host: str, user: str, pwd: str, x: float, y: float, z: float = 0.0, port: int = 2020) -> bool:
+    is_zoom = abs(z) > 0.0001 and abs(x) <= 0.0001 and abs(y) <= 0.0001
+    return await ptz_execute(host, port, user, pwd, lambda prof: _body_continuous(prof, x, y, z), is_zoom=is_zoom)
 
 
 async def stop(host: str, user: str, pwd: str, port: int = 2020) -> bool:
