@@ -80,6 +80,7 @@ def save_custom_templates(templates: list[dict]):
     except Exception as e:
         log.warning("Failed to save custom templates: %s", e)
 
+APP_VERSION = "1.3"
 HOST = os.environ.get("CAMVIEWER_HOST", "127.0.0.1")
 PORT = int(os.environ.get("CAMVIEWER_PORT", "8080"))
 GO2RTC_API = "http://127.0.0.1:1984"
@@ -445,6 +446,11 @@ async def monitor(request):
 @routes.get("/editor")
 async def overlay_editor(request):
     return web.FileResponse(WEB_DIR / "overlay-editor.html")
+
+
+@routes.get("/api/version")
+async def get_version(request):
+    return web.json_response({"version": APP_VERSION, "pid": os.getpid()})
 
 
 @routes.get("/api/system/stats")
@@ -1294,7 +1300,9 @@ async def on_cleanup(app):
 async def no_cache(request, handler):
     resp = await handler(request)
     if request.path.startswith("/api/") or request.path.endswith((".js", ".css", ".html", "/")):
-        resp.headers["Cache-Control"] = "no-store"
+        resp.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
+        resp.headers["Pragma"] = "no-cache"
+        resp.headers["Expires"] = "0"
     return resp
 
 
@@ -1312,16 +1320,104 @@ def create_app() -> web.Application:
     return app
 
 
-def check_already_running(port: int) -> bool:
+def inspect_running_instance(port: int) -> dict | None:
+    """Return {'version': str|None, 'pid': int|None} if CamViewer is listening on port, else None."""
     import urllib.request
     try:
         with urllib.request.urlopen(f"http://127.0.0.1:{port}/api/cameras", timeout=0.8) as resp:
+            if resp.status != 200:
+                return None
+            data = json.loads(resp.read().decode())
+            if not (isinstance(data, dict) and "cameras" in data and "presets" in data):
+                return None
+    except Exception:
+        return None
+
+    try:
+        with urllib.request.urlopen(f"http://127.0.0.1:{port}/api/version", timeout=0.8) as resp:
             if resp.status == 200:
-                data = json.loads(resp.read().decode())
-                return isinstance(data, dict) and "cameras" in data and "presets" in data
+                vdata = json.loads(resp.read().decode())
+                if isinstance(vdata, dict):
+                    return {"version": vdata.get("version"), "pid": vdata.get("pid")}
     except Exception:
         pass
-    return False
+    return {"version": None, "pid": None}
+
+
+def _find_listening_pids_win32(ports: list[int]) -> set[int]:
+    """Find Windows PIDs listening on any of the given TCP ports via netstat."""
+    pids: set[int] = set()
+    if sys.platform != "win32":
+        return pids
+    try:
+        out = subprocess.check_output(
+            ["netstat", "-ano", "-p", "TCP"],
+            text=True,
+            stderr=subprocess.DEVNULL,
+            creationflags=subprocess.CREATE_NO_WINDOW,
+        )
+        port_strs = {f":{p}" for p in ports}
+        for line in out.splitlines():
+            parts = line.split()
+            if len(parts) >= 5 and parts[0] == "TCP" and parts[3] == "LISTENING":
+                local_addr = parts[1]
+                if any(local_addr.endswith(ps) for ps in port_strs):
+                    try:
+                        pid = int(parts[4])
+                        if pid > 0 and pid != os.getpid():
+                            pids.add(pid)
+                    except ValueError:
+                        pass
+    except Exception:
+        pass
+    return pids
+
+
+def _is_port_free(port: int) -> bool:
+    import socket
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+        try:
+            s.bind((HOST, port))
+            return True
+        except OSError:
+            return False
+
+
+def stop_old_instance(port: int, running_info: dict) -> bool:
+    """Terminate an older running CamViewer instance (and its go2rtc child) so this version can take over."""
+    pids: set[int] = set()
+    known_pid = running_info.get("pid")
+    if isinstance(known_pid, int) and known_pid > 0 and known_pid != os.getpid():
+        pids.add(known_pid)
+
+    pids |= _find_listening_pids_win32([port, 1984])
+
+    if sys.platform == "win32":
+        for pid in pids:
+            try:
+                subprocess.run(
+                    ["taskkill", "/PID", str(pid), "/T", "/F"],
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                    creationflags=subprocess.CREATE_NO_WINDOW,
+                    timeout=5,
+                )
+            except Exception:
+                pass
+    else:
+        import signal
+        for pid in pids:
+            try:
+                os.kill(pid, signal.SIGTERM)
+            except Exception:
+                pass
+
+    deadline = time.monotonic() + 4.0
+    while time.monotonic() < deadline:
+        if _is_port_free(port) and _is_port_free(1984):
+            return True
+        time.sleep(0.2)
+    return _is_port_free(port)
 
 
 def find_available_port(start_port: int, max_tries: int = 10) -> int:
@@ -1341,15 +1437,26 @@ if __name__ == "__main__":
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     setup_windows_job_cleanup()
 
-    # If CamViewer is already running, open the browser and exit cleanly
-    if check_already_running(PORT):
-        print(f"\n  ========================================================")
-        print(f"   CamViewer is already active on http://localhost:{PORT}!")
-        print(f"   Opening your browser now...")
-        print(f"  ========================================================\n")
-        launch_browser(f"http://localhost:{PORT}")
-        time.sleep(1.5)
-        sys.exit(0)
+    # Check if CamViewer is already running on PORT
+    running = inspect_running_instance(PORT)
+    if running is not None:
+        running_ver = running.get("version")
+        if running_ver == APP_VERSION:
+            print(f"\n  ========================================================")
+            print(f"   CamViewer v{APP_VERSION} is already active on http://localhost:{PORT}!")
+            print(f"   Opening your browser now...")
+            print(f"  ========================================================\n")
+            launch_browser(f"http://localhost:{PORT}")
+            time.sleep(1.5)
+            sys.exit(0)
+        else:
+            old_label = f"v{running_ver}" if running_ver else "older version"
+            print(f"\n  [!] Detected {old_label} running on port {PORT}.")
+            print(f"  [*] Stopping old CamViewer instance to launch v{APP_VERSION}...")
+            if stop_old_instance(PORT, running):
+                print(f"  [+] Old instance stopped. Starting CamViewer v{APP_VERSION}...\n")
+            else:
+                log.warning("Could not free port %d from old instance; will pick next available port.", PORT)
 
     # Check port availability; if 8080 is used by another app, find next free port
     chosen_port = find_available_port(PORT)
@@ -1365,7 +1472,7 @@ if __name__ == "__main__":
    | |__| (_| | | | | | |   \\ V / | |  __/\\ V  V /  __/ |
     \\____\\__,_|_| |_| |_|    \\_/  |_|\\___| \\_/\\_/ \\___|_|
 
-     CamViewer v.1.3 — CCTV Camera Network Streamer
+     CamViewer v.{APP_VERSION} — CCTV Camera Network Streamer
      Local Web UI : http://localhost:{PORT}
   ======================================================
 
