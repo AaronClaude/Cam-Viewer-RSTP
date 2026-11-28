@@ -155,7 +155,9 @@ function loadCamera(cam, quality = state.quality, { force = false } = {}) {
     if (!cam) return;
     const stream = streamFor(cam, quality);
     const camChanged = !state.currentCam || state.currentCam.id !== cam.id;
-    const qualityChanged = state.quality !== quality;
+    if (camChanged) {
+        state._fallbackTried = false;
+    }
 
     state.currentCam = cam;
     state.quality = quality;
@@ -170,7 +172,8 @@ function loadCamera(cam, quality = state.quality, { force = false } = {}) {
         return;
     }
 
-    if (!force && stream === state.currentStream && el.player && el.player.state === 'playing') {
+    // Do NOT tear down an active or connecting player for the exact same stream
+    if (!force && stream === state.currentStream && el.player && el.player.state !== 'error') {
         return;
     }
 
@@ -178,8 +181,10 @@ function loadCamera(cam, quality = state.quality, { force = false } = {}) {
     showOsd(cam.name, quality);
     showState('loading', `Connecting to ${cam.name}…`, 'Negotiating WebRTC stream');
 
-    // Re-create player to cleanly drop previous peer connections and websocket
+    // Re-create player to cleanly drop previous peer connections, timers, and websocket
     if (el.player) {
+        if (el.player._connectTimer) clearTimeout(el.player._connectTimer);
+        if (el.player._bufferTimer) clearTimeout(el.player._bufferTimer);
         el.player.destroy();
         el.player = null;
     }
@@ -190,10 +195,11 @@ function loadCamera(cam, quality = state.quality, { force = false } = {}) {
     player.visibilityCheck = false;
     player.setAttribute('background', '');
     player.setAttribute('fit', state.aspect);
+    player._hasPlayed = false;
     el.player = player;
     el.stage.prepend(player);
 
-    player.addEventListener('state', e => onPlayerState(e.detail));
+    player.addEventListener('state', e => onPlayerState(player, e.detail));
 
     player.src = `/api/ws?src=${encodeURIComponent(stream)}`;
     if (player.video) {
@@ -208,6 +214,7 @@ function loadCamera(cam, quality = state.quality, { force = false } = {}) {
     // Safety fallback timer if HD stream hangs or is rejected by camera
     if (quality === 'hd' && cam.streams?.sd && !state._fallbackTried) {
         player._connectTimer = setTimeout(() => {
+            if (el.player !== player || state.currentCam?.id !== cam.id) return;
             if (player.state !== 'playing' && !state._fallbackTried) {
                 state._fallbackTried = true;
                 console.warn(`[DualMonitor] HD stream timeout for ${cam.name}, switching to SD...`);
@@ -217,32 +224,57 @@ function loadCamera(cam, quality = state.quality, { force = false } = {}) {
     }
 }
 
-function onPlayerState({ state: s, message, transport, resolution }) {
+function onPlayerState(player, { state: s, message, transport, resolution }) {
+    if (el.player !== player) return;
+
     if (s === 'playing') {
-        if (el.player?._connectTimer) clearTimeout(el.player._connectTimer);
+        if (player._connectTimer) clearTimeout(player._connectTimer);
+        if (player._bufferTimer) clearTimeout(player._bufferTimer);
+        player._hasPlayed = true;
         state._fallbackTried = false;
         el.stateOverlay.hidden = true;
         el.liveBadge.hidden = false;
         el.resBadge.textContent = resolution || '--';
         el.transBadge.textContent = transport || 'WebRTC';
-        if (el.player?.video) {
-            el.player.video.muted = state.muted;
-            el.player.video.style.objectFit = state.aspect;
+        if (player.video) {
+            player.video.muted = state.muted;
+            player.video.style.objectFit = state.aspect;
         }
         applyMonitorZoom({ smooth: false });
     } else if (s === 'error' && state.quality === 'hd' && state.currentCam?.streams?.sd && !state._fallbackTried) {
-        if (el.player?._connectTimer) clearTimeout(el.player._connectTimer);
+        if (player._connectTimer) clearTimeout(player._connectTimer);
+        if (player._bufferTimer) clearTimeout(player._bufferTimer);
         state._fallbackTried = true;
         console.warn(`[DualMonitor] HD stream failed for ${state.currentCam.name}, falling back to SD...`);
         loadCamera(state.currentCam, 'sd', { force: true });
         return;
-    } else if (s === 'buffering' || s === 'loading') {
-        el.liveBadge.hidden = true;
-        showState('loading', `Connecting to ${state.currentCam?.name || 'Camera'}…`, 'Buffering media stream…');
+    } else if (s === 'buffering') {
+        // Avoid flashing the buffering overlay on brief transient jitter once playing
+        if (player._hasPlayed) {
+            if (!player._bufferTimer) {
+                player._bufferTimer = setTimeout(() => {
+                    player._bufferTimer = null;
+                    if (el.player === player && player.state === 'buffering') {
+                        el.liveBadge.hidden = true;
+                        showState('loading', `Connecting to ${state.currentCam?.name || 'Camera'}…`, 'Buffering media stream…');
+                    }
+                }, 1500);
+            }
+        } else {
+            el.liveBadge.hidden = true;
+            showState('loading', `Connecting to ${state.currentCam?.name || 'Camera'}…`, 'Buffering media stream…');
+        }
+    } else if (s === 'loading') {
+        if (!player._hasPlayed) {
+            el.liveBadge.hidden = true;
+            showState('loading', `Connecting to ${state.currentCam?.name || 'Camera'}…`, 'Buffering media stream…');
+        }
     } else if (s === 'reconnecting') {
+        if (player._bufferTimer) clearTimeout(player._bufferTimer);
         el.liveBadge.hidden = true;
         showState('loading', 'Reconnecting to stream…', 'Stream lost, attempting reconnect');
     } else if (s === 'error') {
+        if (player._bufferTimer) clearTimeout(player._bufferTimer);
         el.liveBadge.hidden = true;
         showState('error', 'Can’t play stream', message || 'Check camera network connection');
     }
@@ -347,14 +379,15 @@ function switchCameraById(id) {
     if (!cam) return;
     loadCamera(cam, state.quality);
 
+    const msgId = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
     // Broadcast change back to main window so main window follows
     if (channel) {
         try {
-            channel.postMessage({ type: 'SWITCH_CAMERA', id: cam.id });
+            channel.postMessage({ type: 'SWITCH_CAMERA', id: cam.id, msgId });
         } catch {}
     }
     try {
-        localStorage.setItem('cv_monitor_switch_cam', JSON.stringify({ id: cam.id, time: Date.now() }));
+        localStorage.setItem('cv_monitor_switch_cam', JSON.stringify({ id: cam.id, msgId, time: Date.now() }));
     } catch {}
 }
 
@@ -650,6 +683,9 @@ function setupSync() {
                 if (data.camera) {
                     handleSyncMessage({
                         type: 'ACTIVE_STATE',
+                        msgId: data.msgId,
+                        isInitialSync: Boolean(data.isInitialSync),
+                        includeQuality: Boolean(data.includeQuality),
                         camera: data.camera,
                         quality: data.quality || 'hd',
                         zoom: data.zoom || null,
@@ -695,21 +731,73 @@ function sendHeartbeat() {
     }
 }
 
+const seenSyncMsgIds = new Set();
+function isDuplicateSyncMsg(msgId) {
+    if (!msgId) return false;
+    if (seenSyncMsgIds.has(msgId)) return true;
+    seenSyncMsgIds.add(msgId);
+    if (seenSyncMsgIds.size > 50) {
+        const first = seenSyncMsgIds.values().next().value;
+        seenSyncMsgIds.delete(first);
+    }
+    return false;
+}
+
 function handleSyncMessage(data) {
     if (!data) return;
+    if (isDuplicateSyncMsg(data.msgId)) return;
+
+    if (data.type === 'CAMERA_LIST_UPDATE') {
+        if (data.allCameras && Array.isArray(data.allCameras)) {
+            state.cameras = data.allCameras;
+            updateSelectorUI();
+            if (state.currentCam) {
+                const updated = state.cameras.find(c => c.id === state.currentCam.id);
+                if (updated) {
+                    state.currentCam = updated;
+                    updateHeaderUI();
+                    updateMonitorOverlay(updated);
+                    notifyVcamCameraName(updated.name);
+                } else if (state.cameras.length === 0) {
+                    state.currentCam = null;
+                    state.currentStream = '';
+                    if (el.player) {
+                        if (el.player._connectTimer) clearTimeout(el.player._connectTimer);
+                        if (el.player._bufferTimer) clearTimeout(el.player._bufferTimer);
+                        el.player.destroy();
+                        el.player = null;
+                    }
+                    updateHeaderUI();
+                    updateMonitorOverlay(null);
+                    showState('error', 'No cameras configured', 'Add a camera in CamViewer to start streaming');
+                }
+            }
+        }
+        return;
+    }
+
     if (data.type === 'ACTIVE_STATE') {
         if (data.allCameras && Array.isArray(data.allCameras)) {
             state.cameras = data.allCameras;
             updateSelectorUI();
         }
+        // Ignore initial-sync replies if we already have an active camera (prevents multi-tab fighting)
+        if (data.isInitialSync && state.currentCam) {
+            return;
+        }
         let camChanged = false;
         if (data.camera) {
             camChanged = !state.currentCam || state.currentCam.id !== data.camera.id;
-            loadCamera(data.camera, data.quality || state.quality);
+            const targetQuality = (camChanged || data.includeQuality)
+                ? (data.quality || state.quality)
+                : state.quality;
+            loadCamera(data.camera, targetQuality);
         } else if (state.cameras.length === 0) {
             state.currentCam = null;
             state.currentStream = '';
             if (el.player) {
+                if (el.player._connectTimer) clearTimeout(el.player._connectTimer);
+                if (el.player._bufferTimer) clearTimeout(el.player._bufferTimer);
                 el.player.destroy();
                 el.player = null;
             }

@@ -1138,7 +1138,7 @@ function toggleQuality() {
     const btn = $('[data-act="quality"]', tile);
     if (btn) btn.textContent = state.quality.toUpperCase();
     toast(`Switched to ${state.quality === 'hd' ? 'HD (main stream)' : 'SD (sub stream)'}`);
-    sendStateToMonitor();
+    sendStateToMonitor(true, { includeQuality: true });
 }
 
 function toggleTour() {
@@ -1163,11 +1163,20 @@ let monitorHeartbeatTimeout = null;
 let monitorActive = false;
 
 function setupDualMonitorSync() {
+    let lastSwitchMsgId = '';
+    const handleMonitorSwitch = (id, msgId) => {
+        if (msgId && msgId === lastSwitchMsgId) return;
+        if (msgId) lastSwitchMsgId = msgId;
+        if (id && camById(id)) {
+            selectCamera(id, { fromList: true });
+        }
+    };
+
     const syncOverlayFromStudio = camId => {
         refresh().then(() => {
             const cam = camById(camId) || selected();
             if (cam) updateTileOverlayOnStage(cam, { sync: false });
-            sendStateToMonitor(true, { syncZoom: false });
+            sendCameraListToMonitor();
         }).catch(() => {});
     };
 
@@ -1178,11 +1187,9 @@ function setupDualMonitorSync() {
                 const data = e.data;
                 if (!data) return;
                 if (data.type === 'REQUEST_STATE') {
-                    sendStateToMonitor(true, { syncZoom: true });
+                    sendStateToMonitor(true, { syncZoom: true, isInitialSync: true });
                 } else if (data.type === 'SWITCH_CAMERA') {
-                    if (data.id && camById(data.id)) {
-                        selectCamera(data.id, { fromList: true });
-                    }
+                    handleMonitorSwitch(data.id, data.msgId);
                 } else if (data.type === 'OVERLAY_UPDATED') {
                     syncOverlayFromStudio(data.camId);
                 } else if (data.type === 'HEARTBEAT') {
@@ -1199,11 +1206,11 @@ function setupDualMonitorSync() {
 
     window.addEventListener('storage', e => {
         if (e.key === 'cv_monitor_request_state') {
-            sendStateToMonitor(true, { syncZoom: true });
+            sendStateToMonitor(true, { syncZoom: true, isInitialSync: true });
         } else if (e.key === 'cv_monitor_switch_cam') {
             try {
                 const req = JSON.parse(e.newValue);
-                if (req?.id && camById(req.id)) selectCamera(req.id, { fromList: true });
+                handleMonitorSwitch(req?.id, req?.msgId);
             } catch {}
         } else if (e.key === 'cv_overlay_updated' && e.newValue) {
             try {
@@ -1231,14 +1238,42 @@ function setMonitorConnected(connected) {
     }
 }
 
+function makeMonitorMsgId() {
+    return `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+}
+
+function serializedCamerasForMonitor() {
+    return state.cameras.map(c => ({
+        id: c.id,
+        name: c.name,
+        host: c.host,
+        group: c.group,
+        streams: c.streams,
+        status: c.status,
+        overlay: c.overlay,
+    }));
+}
+
+function sendCameraListToMonitor() {
+    if (!monitorChannel) return;
+    try {
+        monitorChannel.postMessage({
+            type: 'CAMERA_LIST_UPDATE',
+            msgId: makeMonitorMsgId(),
+            allCameras: serializedCamerasForMonitor(),
+        });
+    } catch {}
+}
+
 let _lastMonitorStorageSave = 0;
-function sendStateToMonitor(saveStorage = true, { syncZoom = false } = {}) {
+function sendStateToMonitor(saveStorage = true, { syncZoom = false, isInitialSync = false, includeQuality = false } = {}) {
     const cam = selected();
     const zs = cam ? getZoomState(cam.id) : { zoom: 1.0, panX: 0, panY: 0 };
     const tile = cam ? ($(`.tile[data-id="${cam.id}"]`) || $('.single .tile')) : null;
     const rect = tile?.getBoundingClientRect();
     const w = rect?.width || 0;
     const h = rect?.height || 0;
+    const msgId = makeMonitorMsgId();
     const zoomPayload = {
         zoom: zs.zoom || 1.0,
         panX: zs.panX || 0,
@@ -1249,19 +1284,14 @@ function sendStateToMonitor(saveStorage = true, { syncZoom = false } = {}) {
     };
     const payload = {
         type: 'ACTIVE_STATE',
+        msgId,
+        isInitialSync,
+        includeQuality,
         camera: cam || null,
         quality: state.quality,
         muted: state.muted,
         zoom: zoomPayload,
-        allCameras: state.cameras.map(c => ({
-            id: c.id,
-            name: c.name,
-            host: c.host,
-            group: c.group,
-            streams: c.streams,
-            status: c.status,
-            overlay: c.overlay,
-        })),
+        allCameras: serializedCamerasForMonitor(),
     };
     if (monitorChannel) {
         try {
@@ -1273,6 +1303,9 @@ function sendStateToMonitor(saveStorage = true, { syncZoom = false } = {}) {
         _lastMonitorStorageSave = now;
         try {
             localStorage.setItem('cv_dual_current_camera', JSON.stringify({
+                msgId,
+                isInitialSync,
+                includeQuality,
                 camera: cam || null,
                 quality: state.quality,
                 muted: state.muted,
@@ -1881,7 +1914,7 @@ async function uploadOverlayFile(file) {
 
         renderOverlayModalUI();
         updateTileOverlayOnStage(overlayState.cam);
-        sendStateToMonitor();
+        sendCameraListToMonitor();
         toast(`Overlay loaded: ${esc(file.name)}`, 'online');
     } catch (e) {
         toast(`Upload failed: ${e.message}`, 'error');
@@ -1904,7 +1937,7 @@ async function selectOverlayPreset(presetPath) {
 
         renderOverlayModalUI();
         updateTileOverlayOnStage(overlayState.cam);
-        sendStateToMonitor();
+        sendCameraListToMonitor();
         toast(`vMix title loaded: ${esc(ovl.filename)}`, 'online');
     } catch (e) {
         toast(`Failed to apply title: ${e.message}`, 'error');
@@ -2057,7 +2090,7 @@ $('#removeOverlayBtn')?.addEventListener('click', async () => {
         cam.overlay = null;
         overlayState.overlay = null;
         updateTileOverlayOnStage(cam);
-        sendStateToMonitor();
+        sendCameraListToMonitor();
         closeModals();
         toast(`Overlay removed: ${esc(cam.name)}`);
     } catch (e) {
@@ -2085,7 +2118,7 @@ $('#saveOverlayBtn')?.addEventListener('click', async () => {
         });
         cam.overlay = updated;
         updateTileOverlayOnStage(cam);
-        sendStateToMonitor();
+        sendCameraListToMonitor();
         closeModals();
         toast(`Overlay saved for ${esc(cam.name)}`, 'online');
     } catch (e) {
@@ -2276,7 +2309,7 @@ async function poll() {
             const c = camById(s.dataset.id);
             if (c) $('.dot', s).className = `dot ${c.status.status}`;
         });
-        sendStateToMonitor(true, { syncZoom: false });
+        sendCameraListToMonitor();
     } catch { /* server unreachable; try again next tick */ }
 }
 
@@ -2524,7 +2557,7 @@ function startTelemetry() {
     renderSidebar();
     renderStage();
     setupDualMonitorSync();
-    sendStateToMonitor();
+    sendStateToMonitor(false, { isInitialSync: true });
     startTelemetry();
     if (location.hash.includes('add')) setTimeout(openModal, 100);
     if (location.hash.includes('ptz')) setTimeout(() => $('[data-act="ptz"]')?.click(), 400);
